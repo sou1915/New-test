@@ -1,0 +1,20 @@
+{
+    "name": "Dugout.App",
+    "rootNamespace": "Dugout.App",
+    "references": [
+        "Dugout.Core",
+        "Dugout.Data",
+        "Dugout.Simulation",
+        "Dugout.Presentation",
+        "Dugout.UI"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

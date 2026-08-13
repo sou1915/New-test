@@ -1,0 +1,17 @@
+{
+    "name": "Dugout.Simulation",
+    "rootNamespace": "Dugout.Simulation",
+    "references": [
+        "Dugout.Core",
+        "Dugout.Data"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": true
+}
