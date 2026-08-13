@@ -335,6 +335,74 @@ def check_static_access(files, sources, types):
                                   % (rel(path), line_of(code, m.start()), layer, owner, other_layer))
 
 
+# Types from the BCL and Unity that we legitimately reference but do not declare.
+KNOWN_EXTERNAL = {
+    # BCL
+    "System", "Object", "String", "Int32", "Single", "Boolean", "Byte", "SByte", "Int16",
+    "UInt16", "UInt32", "Int64", "UInt64", "Double", "Decimal", "Char", "Array", "Math",
+    "Convert", "Buffer", "BitConverter", "Encoding", "StringComparer", "StringComparison",
+    "StringBuilder", "List", "Dictionary", "HashSet", "Stack", "Queue", "IList", "ICollection",
+    "IEnumerable", "IEnumerator", "IComparer", "IComparable", "IEquatable", "IDisposable",
+    "KeyValuePair", "Comparison", "Action", "Func", "Predicate", "Nullable", "Span", "ReadOnlySpan",
+    "Exception", "InvalidOperationException", "ArgumentException", "ArgumentNullException",
+    "NotSupportedException", "IndexOutOfRangeException", "Environment", "DateTime", "TimeSpan",
+    "Guid", "Random", "Task", "Thread", "CultureInfo", "MidpointRounding", "Path", "File",
+    "Directory", "FileStream", "MemoryStream", "Stream", "GC", "Interlocked", "Monitor",
+    "CancellationToken", "Stopwatch", "Tuple", "ValueTuple", "Enum", "Type", "Attribute",
+    "Flags", "Serializable", "MethodImpl", "MethodImplOptions", "IFormatProvider",
+    # Unity
+    "UnityEngine", "UnityEditor", "MonoBehaviour", "ScriptableObject", "GameObject", "Transform",
+    "Vector2", "Vector3", "Vector4", "Quaternion", "Color", "Color32", "Mathf", "Time", "Debug",
+    "Camera", "Mesh", "Material", "Shader", "Texture2D", "Renderer", "MeshRenderer", "MeshFilter",
+    "Application", "Screen", "QualitySettings", "Resources", "SceneManager", "Coroutine",
+    "WaitForSeconds", "WaitForEndOfFrame", "AudioSource", "AudioClip", "AnimationCurve",
+    "Rect", "RectTransform", "Bounds", "Gradient", "Light", "LightType", "Input", "Touch",
+    "TouchPhase", "SystemInfo", "PlayerPrefs", "Random", "Physics", "RaycastHit", "Ray",
+    "LayerMask", "Space", "SpaceType", "Vector2Int", "Vector3Int", "Matrix4x4", "Graphics",
+    "MaterialPropertyBlock", "GPUInstancing", "CombineInstance", "BoneWeight", "Keyframe",
+    "TextAsset", "Sprite", "RenderTexture", "CameraClearFlags", "FilterMode", "TextureFormat",
+    "TextureWrapMode", "ShadowCastingMode", "LightShadows", "AmbientMode", "FogMode",
+    "RenderSettings", "AudioListener", "AudioRolloffMode", "AudioSettings", "Handheld",
+    "SystemLanguage", "RuntimePlatform", "HideFlags", "Object", "ScriptableObjectType",
+    # UI Toolkit
+    "VisualElement", "UIDocument", "PanelSettings", "Label", "Button", "ScrollView", "TextField",
+    "Slider", "SliderInt", "Toggle", "DropdownField", "ListView", "Length", "StyleLength",
+    "StyleColor", "StyleFloat", "StyleEnum", "DisplayStyle", "FlexDirection", "Align", "Justify",
+    "Position", "Wrap", "Overflow", "TextAnchor", "FontStyle", "Font", "PickingMode",
+    "PointerDownEvent", "PointerUpEvent", "PointerMoveEvent", "ClickEvent", "GeometryChangedEvent",
+    "EventBase", "EventCallback", "IStyle", "StyleKeyword", "TextOverflow", "WhiteSpace",
+    "VisualTreeAsset", "StyleSheet", "ThemeStyleSheet", "PanelScaleMode", "PanelScreenMatchMode",
+    "TextElement", "BaseField", "INotifyValueChanged", "ChangeEvent", "Image", "ScaleMode",
+    # Test framework
+    "Test", "TestFixture", "SetUp", "TearDown", "Assert", "Is", "Has", "Throws", "TestCase",
+    "NUnit", "Category", "Description",
+    # Editor
+    "BuildPipeline", "BuildPlayerOptions", "BuildTarget", "BuildTargetGroup", "BuildOptions",
+    "BuildReport", "BuildResult", "EditorUserBuildSettings", "PlayerSettings", "EditorApplication",
+    "AssetDatabase", "MenuItem", "EditorBuildSettings", "EditorBuildSettingsScene", "EditorUtility",
+    "ScriptingImplementation", "AndroidArchitecture", "AndroidSdkVersions", "ApiCompatibilityLevel",
+    "ManagedStrippingLevel", "MobileTextureSubtarget", "AndroidBuildType", "NamedBuildTarget",
+    "UIOrientation", "AndroidBuildSystem",
+}
+
+NEW_TYPE_RE = re.compile(r"\bnew\s+([A-Z]\w*)\s*[\(\[<{]")
+
+
+def check_unknown_types(files, sources, types):
+    known_names = {info["name"] for info in types.values()}
+    for path in files:
+        code = sources[path]
+        for m in NEW_TYPE_RE.finditer(code):
+            name = m.group(1)
+            if name in known_names or name in KNOWN_EXTERNAL:
+                continue
+            # Generic type parameters (T, TKey, TValue, K, V) are not concrete types.
+            if len(name) == 1 or re.match(r"^T[A-Z]\w*$", name):
+                continue
+            errors.append("%s:%d instantiates unknown type '%s'"
+                          % (rel(path), line_of(code, m.start()), name))
+
+
 def check_engine_purity(files, sources):
     for path in files:
         r = rel(path)
@@ -364,6 +432,7 @@ def main():
     collect_members(types)
     check_duplicate_members(types)
     check_static_access(files, sources, types)
+    check_unknown_types(files, sources, types)
     check_engine_purity(files, sources)
 
     print("checked %d files, %d types" % (len(files), len(types)))
