@@ -23,16 +23,9 @@ jobs:
       - name: Run structure check
         run: python3 tools/cscheck.py
 
-      - name: Verify engine-free assemblies
-        run: |
-          set -e
-          echo "Dugout.Core, Dugout.Data and Dugout.Simulation must not reference UnityEngine."
-          if grep -rn --include='*.cs' -E '\b(UnityEngine|UnityEditor)\b' \
-              Assets/Scripts/Core Assets/Scripts/Data Assets/Scripts/Simulation; then
-            echo "::error::An engine-free assembly references the Unity engine."
-            exit 1
-          fi
-          echo "OK"
+      # Engine-free assemblies are verified by cscheck.py above, which checks the
+      # comment-stripped source. A raw grep cannot do this job: the simulation's doc comments
+      # legitimately mention UnityEngine when explaining what it deliberately does not use.
 
       - name: Verify asmdef purity flags
         run: |
