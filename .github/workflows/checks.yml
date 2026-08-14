@@ -1,0 +1,50 @@
+name: Checks
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  structure:
+    name: C# structure check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      # Not a compiler — a structural checker that catches brace imbalance, duplicate
+      # signatures, unknown types and assembly-layer violations. It runs without a Unity
+      # licence, so it gates every push regardless of whether the build job can run.
+      - name: Run structure check
+        run: python3 tools/cscheck.py
+
+      - name: Verify engine-free assemblies
+        run: |
+          set -e
+          echo "Dugout.Core, Dugout.Data and Dugout.Simulation must not reference UnityEngine."
+          if grep -rn --include='*.cs' -E '\b(UnityEngine|UnityEditor)\b' \
+              Assets/Scripts/Core Assets/Scripts/Data Assets/Scripts/Simulation; then
+            echo "::error::An engine-free assembly references the Unity engine."
+            exit 1
+          fi
+          echo "OK"
+
+      - name: Verify asmdef purity flags
+        run: |
+          set -e
+          for asmdef in \
+            Assets/Scripts/Core/Dugout.Core.asmdef \
+            Assets/Scripts/Data/Dugout.Data.asmdef \
+            Assets/Scripts/Simulation/Dugout.Simulation.asmdef
+          do
+            if ! grep -q '"noEngineReferences": true' "$asmdef"; then
+              echo "::error::$asmdef lost its noEngineReferences flag."
+              exit 1
+            fi
+          done
+          echo "OK"

@@ -348,6 +348,7 @@ KNOWN_EXTERNAL = {
     "NotSupportedException", "IndexOutOfRangeException", "Environment", "DateTime", "TimeSpan",
     "Guid", "Random", "Task", "Thread", "CultureInfo", "MidpointRounding", "Path", "File",
     "Directory", "FileStream", "MemoryStream", "Stream", "GC", "Interlocked", "Monitor",
+    "FileInfo", "DirectoryInfo", "StreamReader", "StreamWriter", "BinaryReader", "BinaryWriter",
     "CancellationToken", "Stopwatch", "Tuple", "ValueTuple", "Enum", "Type", "Attribute",
     "Flags", "Serializable", "MethodImpl", "MethodImplOptions", "IFormatProvider",
     # Unity
