@@ -112,6 +112,16 @@ rather than aspirational. The unit tests assert exactly this, instruction by ins
 
 Detail: [`docs/TACTICS.md`](docs/TACTICS.md).
 
+### Training is a real trade
+
+Squad training has a focus and an intensity, plus per-player overrides. Intensity is not a
+cosmetic dial: it multiplies development *and* condition drain, and condition is the largest term
+in the injury model — so a squad kept on Very Hard all season improves and then spends February in
+the treatment room. A Recovery focus restores condition instead of costing it.
+
+AI clubs make the same decision for themselves each week, reacting to squad fatigue and their own
+philosophy.
+
 ### The world keeps moving
 
 Simulating 130 leagues at full detail every week would be impossible on a phone, so detail is
@@ -184,14 +194,10 @@ Named plainly, because a list of what is missing is more useful than a list of w
   the manager cannot yet respond to them.
 - **Player relationships and dressing-room dynamics.** Morale, unhappiness and transfer requests
   work; friendships, cliques and mentoring groups do not.
-- **Staff hiring and firing.** Staff exist, have attributes and affect training and scouting, but
-  there is no interface for changing them.
 - **Contract negotiation UI.** The transfer and contract logic is complete; the negotiation screen
   currently shows offers and responses rather than letting you construct a deal interactively.
 - **Continental group stages.** Continental competitions are straight knockouts for now.
 - **International football.** Nations exist; national teams do not.
-- **Training UI.** Training runs weekly and affects development; the focus cannot yet be set from
-  the interface.
 - **Player animation beyond procedural.** Limbs are driven by a phase counter; there is no
   ball-strike foot placement or contextual animation blending.
 

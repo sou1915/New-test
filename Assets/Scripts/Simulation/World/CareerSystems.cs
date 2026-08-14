@@ -44,12 +44,26 @@ namespace Dugout.Simulation
     }
 
     /// <summary>
-    /// Weekly training. Intensity is the trade the manager is actually making: harder training
-    /// develops players faster but drains condition and raises injury risk, which is exactly the
-    /// relationship the spec asks for.
+    /// Weekly training.
+    ///
+    /// Intensity is the trade the manager is actually making, and it is a real one: harder training
+    /// develops players measurably faster, but it drains condition, and condition is the largest
+    /// term in the injury model. A squad kept on Very Hard all season will improve and then spend
+    /// February in the treatment room.
     /// </summary>
     public static class TrainingSystem
     {
+        /// <summary>Development multiplier by intensity, 0 (very light) to 4 (very hard).</summary>
+        private static readonly float[] IntensityGain = { 0.45f, 0.72f, 1f, 1.32f, 1.68f };
+
+        /// <summary>Condition cost multiplier by intensity.</summary>
+        private static readonly float[] IntensityCost = { 0.35f, 0.65f, 1f, 1.45f, 2.0f };
+
+        public static readonly string[] IntensityNames =
+        {
+            "Very Light", "Light", "Normal", "Hard", "Very Hard"
+        };
+
         public static void RunWeek(WorldDatabase db, Rng rng, int club)
         {
             List<int> squad = db.Clubs.Squad[club];
@@ -59,36 +73,62 @@ namespace Dugout.Simulation
             int coachQuality = AverageCoaching(db, club);
             float coaching = coachQuality / 20f;
 
+            int level = MathX.Clamp(db.Clubs.TrainingIntensity[club], 0, 4);
+            float intensityGain = IntensityGain[level];
+            float intensityCost = IntensityCost[level];
+
+            // A recovery week is exactly that: no development, but condition comes back.
+            bool recovery = db.Clubs.TrainingFocus[club] == TrainingFocuses.Recovery;
+
             for (int i = 0; i < squad.Count; i++)
             {
                 int p = squad[i];
                 if (db.Players.State[p] != (byte)PlayerStatus.Active) continue;
 
                 bool injured = db.Players.Injury[p] != (byte)InjuryType.None;
-                float intensity = injured ? 0.25f : 1f;
+                float participation = injured ? 0.25f : 1f;
 
                 // Professionalism and determination decide how much of the session lands.
                 float application = MathX.Remap(
                     db.Players.GetHidden(p, Hidden.Professionalism) * 0.6f
                     + db.Players.GetAttr(p, Attr.Determination) * 0.4f, 1f, 20f, 0.55f, 1.45f);
 
-                float gain = 0.12f * intensity * application * (0.5f + facilities * 0.5f)
-                             * (0.6f + coaching * 0.6f);
+                float gain = 0.12f * participation * application * intensityGain
+                             * (0.5f + facilities * 0.5f) * (0.6f + coaching * 0.6f);
 
-                ApplyAttributeGain(db, rng, p, club, gain);
+                if (!recovery) ApplyAttributeGain(db, rng, p, club, gain);
 
-                // Condition cost, and the injury risk that comes with it.
-                float cost = injured ? 2f : rng.Range(3f, 9f);
+                if (recovery)
+                {
+                    // Recovery restores rather than costs, which is why it exists as an option.
+                    db.Players.Condition[p] = (byte)MathX.Clamp(
+                        db.Players.Condition[p] + rng.Range(6f, 12f), 0f, 100f);
+                    continue;
+                }
+
+                float cost = (injured ? 2f : rng.Range(3f, 9f)) * intensityCost;
                 db.Players.Condition[p] = (byte)MathX.Clamp(db.Players.Condition[p] - cost, 0f, 100f);
-                db.Players.Sharpness[p] = (byte)MathX.Clamp(db.Players.Sharpness[p] + 3f, 0f, 100f);
+                db.Players.Sharpness[p] = (byte)MathX.Clamp(
+                    db.Players.Sharpness[p] + 3f * intensityGain, 0f, 100f);
 
-                if (!injured) InjurySystem.RollTrainingInjury(db, rng, p);
+                // Injury risk rides on condition, so hard training raises it twice over: directly
+                // here, and indirectly by leaving everyone more tired.
+                if (!injured) InjurySystem.RollTrainingInjury(db, rng, p, intensityCost);
             }
+        }
+
+        /// <summary>The focus a player is actually training under, resolving the inherit sentinel.</summary>
+        public static int ResolveFocus(WorldDatabase db, int player, int club)
+        {
+            byte individual = db.Players.TrainingFocus[player];
+            if (individual != PlayerTable.InheritClubTraining) return individual % TrainingFocuses.Count;
+            if (club < 0) return TrainingFocuses.Balanced;
+            return db.Clubs.TrainingFocus[club] % TrainingFocuses.Count;
         }
 
         private static void ApplyAttributeGain(WorldDatabase db, Rng rng, int player, int club, float gain)
         {
-            int focus = db.Players.TrainingFocus[player];
+            int focus = ResolveFocus(db, player, club);
             int[] targets = TrainingFocuses.AttributesFor(focus);
 
             // Only a fraction of sessions produce a visible attribute change, which keeps
@@ -243,9 +283,10 @@ namespace Dugout.Simulation
     /// </summary>
     public static class InjurySystem
     {
-        public static void RollTrainingInjury(WorldDatabase db, Rng rng, int player)
+        public static void RollTrainingInjury(WorldDatabase db, Rng rng, int player,
+            float intensityMultiplier)
         {
-            float risk = BaseRisk(db, player) * 0.35f;
+            float risk = BaseRisk(db, player) * 0.35f * intensityMultiplier;
             if (rng.Chance(risk)) Apply(db, rng, player, false);
         }
 

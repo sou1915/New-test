@@ -201,6 +201,8 @@ namespace Dugout.Simulation
                 w.Int(t.ShortsColour[i]);
                 w.Short(t.SeasonTicketPrice[i]);
                 w.Byte(t.TacticalIdentity[i]);
+                w.Byte(t.TrainingFocus[i]);
+                w.Byte(t.TrainingIntensity[i]);
 
                 for (int rv = 0; rv < ClubTable.MaxRivals; rv++)
                 {
@@ -243,6 +245,8 @@ namespace Dugout.Simulation
                 t.ShortsColour[c] = r.Int();
                 t.SeasonTicketPrice[c] = r.Short();
                 t.TacticalIdentity[c] = r.Byte();
+                t.TrainingFocus[c] = r.Byte();
+                t.TrainingIntensity[c] = r.Byte();
 
                 for (int rv = 0; rv < ClubTable.MaxRivals; rv++)
                 {

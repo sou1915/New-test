@@ -272,7 +272,51 @@ namespace Dugout.Simulation
         {
             for (int club = 0; club < _db.Clubs.Count; club++)
             {
+                if (club != PlayerClub) ChooseAiTraining(club);
                 TrainingSystem.RunWeek(_db, _rng, club);
+            }
+        }
+
+        /// <summary>
+        /// AI clubs pick their own training. They respond to the same pressures the player does:
+        /// a tired squad gets a recovery week, a youth-focused club develops its young players, and
+        /// everyone else trains to their philosophy.
+        /// </summary>
+        private void ChooseAiTraining(int club)
+        {
+            List<int> squad = _db.Clubs.Squad[club];
+            if (squad == null || squad.Count == 0) return;
+
+            int tired = 0;
+            for (int i = 0; i < squad.Count; i++)
+            {
+                if (_db.Players.Condition[squad[i]] < 65) tired++;
+            }
+
+            if (tired > squad.Count / 3)
+            {
+                _db.Clubs.TrainingFocus[club] = (byte)TrainingFocuses.Recovery;
+                _db.Clubs.TrainingIntensity[club] = 1;
+                return;
+            }
+
+            switch ((ClubPhilosophy)_db.Clubs.Philosophy[club])
+            {
+                case ClubPhilosophy.YouthFirst:
+                case ClubPhilosophy.Developmental:
+                    _db.Clubs.TrainingFocus[club] = (byte)TrainingFocuses.YouthDevelopment;
+                    _db.Clubs.TrainingIntensity[club] = 3;
+                    break;
+
+                case ClubPhilosophy.BuyBig:
+                    _db.Clubs.TrainingFocus[club] = (byte)TrainingFocuses.Tactical;
+                    _db.Clubs.TrainingIntensity[club] = 2;
+                    break;
+
+                default:
+                    _db.Clubs.TrainingFocus[club] = (byte)TrainingFocuses.Balanced;
+                    _db.Clubs.TrainingIntensity[club] = 2;
+                    break;
             }
         }
 

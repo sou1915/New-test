@@ -47,6 +47,12 @@ namespace Dugout.Data
         public short[] SeasonTicketPrice;
         public byte[] TacticalIdentity;     // index into TacticalIdentities, shapes AI team setup
 
+        /// <summary>Squad-wide training emphasis, index into TrainingFocuses.</summary>
+        public byte[] TrainingFocus;
+
+        /// <summary>0 (very light) to 4 (very hard). The manager's development/fatigue trade.</summary>
+        public byte[] TrainingIntensity;
+
         /// <summary>Registered players, first-team and youth alike.</summary>
         public List<int>[] Squad;
 
@@ -95,6 +101,8 @@ namespace Dugout.Data
 
             SeasonTicketPrice = new short[cap];
             TacticalIdentity = new byte[cap];
+            TrainingFocus = new byte[cap];
+            TrainingIntensity = new byte[cap];
 
             Squad = new List<int>[cap];
             Rivals = new int[cap * MaxRivals];
@@ -136,6 +144,8 @@ namespace Dugout.Data
 
             Array.Resize(ref SeasonTicketPrice, cap);
             Array.Resize(ref TacticalIdentity, cap);
+            Array.Resize(ref TrainingFocus, cap);
+            Array.Resize(ref TrainingIntensity, cap);
 
             Array.Resize(ref Squad, cap);
             Array.Resize(ref Rivals, cap * MaxRivals);
@@ -150,6 +160,7 @@ namespace Dugout.Data
             Squad[i] = new List<int>(30);
             ManagerId[i] = -1;
             League[i] = -1;
+            TrainingIntensity[i] = 2;
             BoardConfidence[i] = 65;
             FanConfidence[i] = 65;
             for (int r = 0; r < MaxRivals; r++) Rivals[i * MaxRivals + r] = -1;

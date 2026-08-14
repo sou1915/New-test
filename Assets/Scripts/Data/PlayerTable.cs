@@ -83,6 +83,12 @@ namespace Dugout.Data
         public byte[] TrainingFocus;     // index into TrainingFocuses
         public short[] LastSeasonAbility; // for the development graph
 
+        /// <summary>
+        /// Individual training emphasis. <see cref="InheritClubTraining"/> means "whatever the
+        /// squad is doing", which is what almost every player uses.
+        /// </summary>
+        public const byte InheritClubTraining = 255;
+
         /// <summary>Per-player singly linked list into <see cref="CareerHistory"/>.</summary>
         public int[] HistoryHead;
 
@@ -238,6 +244,7 @@ namespace Dugout.Data
             Sharpness[i] = 70;
             Morale[i] = 70;
             Form[i] = 60;
+            TrainingFocus[i] = InheritClubTraining;
             return i;
         }
 

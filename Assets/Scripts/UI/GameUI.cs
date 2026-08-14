@@ -174,8 +174,10 @@ namespace Dugout.UI
             AddScreen(new SquadScreen(), "Squad");
             AddScreen(new TacticsScreen(), "Tactics");
             AddScreen(new FixturesScreen(), "Matches");
+            AddScreen(new TrainingScreen(), "Training");
             AddScreen(new TransfersScreen(), "Transfers");
             AddScreen(new ScoutingScreen(), "Scouting");
+            AddScreen(new StaffScreen(), "Staff");
             AddScreen(new ClubScreen(), "Club");
             AddScreen(new LeagueScreen(), "League");
             AddScreen(new InboxScreen(), "Inbox");
