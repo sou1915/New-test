@@ -75,6 +75,15 @@ namespace Dugout.Simulation
         public Rng Random { get { return _rng; } }
 
         public MatchTeam TeamOf(int side) { return side == 0 ? Home : Away; }
+
+        /// <summary>
+        /// Sets a side's dressing-room chemistry. Called by the game layer after Setup; left at the
+        /// neutral default when nobody supplies it, so the engine never depends on it existing.
+        /// </summary>
+        public void SetChemistry(int side, float chemistry)
+        {
+            TeamOf(side).Chemistry = MathX.Clamp01(chemistry);
+        }
         public MatchTeam Opponent(MatchTeam team) { return team.Side == 0 ? Away : Home; }
 
         // ---- setup ------------------------------------------------------------

@@ -641,3 +641,301 @@ namespace Dugout.Tests
         }
     }
 }
+
+namespace Dugout.Tests
+{
+    /// <summary>
+    /// The dressing room. As with tactics and training, the tests are mostly about proving the
+    /// modelling reaches something the player can feel — chemistry into passing, mentoring into
+    /// development — rather than sitting inertly in a data structure.
+    /// </summary>
+    [TestFixture]
+    public class RelationshipTests
+    {
+        [Test]
+        public void BondsAreSymmetricAndFoundFromEitherEnd()
+        {
+            RelationshipSystem system = new RelationshipSystem(64);
+
+            system.Adjust(3, 7, 40);
+
+            Assert.GreaterOrEqual(system.Find(3, 7), 0);
+            Assert.AreEqual(system.Find(3, 7), system.Find(7, 3),
+                "The same bond should be found from either participant.");
+
+            List<int> fromThree = new List<int>();
+            List<int> fromSeven = new List<int>();
+            system.Collect(3, fromThree);
+            system.Collect(7, fromSeven);
+
+            Assert.AreEqual(1, fromThree.Count);
+            Assert.AreEqual(1, fromSeven.Count);
+        }
+
+        [Test]
+        public void StrengthAccumulatesAndClamps()
+        {
+            RelationshipSystem system = new RelationshipSystem(64);
+
+            for (int i = 0; i < 50; i++) system.Adjust(1, 2, 10);
+            Assert.AreEqual(100, system.Get(system.Find(1, 2)).Strength);
+
+            for (int i = 0; i < 100; i++) system.Adjust(1, 2, -10);
+            Assert.AreEqual(-100, system.Get(system.Find(1, 2)).Strength);
+        }
+
+        [Test]
+        public void KindFollowsStrength()
+        {
+            RelationshipSystem system = new RelationshipSystem(64);
+
+            system.Adjust(1, 2, 80);
+            Assert.AreEqual((byte)RelationshipKind.CloseFriend, system.Get(system.Find(1, 2)).Kind);
+
+            // A friendship that sours becomes a feud without anything deciding that separately.
+            system.Adjust(1, 2, -160);
+            Assert.AreEqual((byte)RelationshipKind.Feud, system.Get(system.Find(1, 2)).Kind);
+        }
+
+        [Test]
+        public void MentoringIsDirectional()
+        {
+            RelationshipSystem system = new RelationshipSystem(64);
+            system.SetMentor(10, 20);
+
+            Assert.AreEqual(10, system.MentorOf(20), "The senior player should mentor the junior.");
+            Assert.AreEqual(-1, system.MentorOf(10), "Mentoring must not be read backwards.");
+        }
+
+        [Test]
+        public void MultipleBondsPerPlayerAreAllReachable()
+        {
+            RelationshipSystem system = new RelationshipSystem(64);
+
+            system.Adjust(1, 2, 30);
+            system.Adjust(1, 3, 30);
+            system.Adjust(1, 4, -40);
+            system.Adjust(5, 1, 20);
+
+            List<int> bonds = new List<int>();
+            system.Collect(1, bonds);
+
+            Assert.AreEqual(4, bonds.Count, "Every bond should be on the player's chain.");
+        }
+
+        [Test]
+        public void CapacityGrowsForPlayersBeyondTheInitialSize()
+        {
+            RelationshipSystem system = new RelationshipSystem(8);
+
+            system.Adjust(2, 5000, 25);
+            Assert.GreaterOrEqual(system.Find(2, 5000), 0);
+            Assert.AreEqual(25, system.Get(system.Find(2, 5000)).Strength);
+        }
+
+        [Test]
+        public void ChemistryRespondsToTheSquadsBonds()
+        {
+            WorldDatabase world = WorldGenerator.Generate(9191UL, null);
+            int club = 0;
+            List<int> squad = world.Clubs.Squad[club];
+
+            RelationshipSystem happy = new RelationshipSystem(world.Players.Count + 64);
+            RelationshipSystem hostile = new RelationshipSystem(world.Players.Count + 64);
+
+            for (int i = 0; i + 1 < squad.Count; i++)
+            {
+                happy.Adjust(squad[i], squad[i + 1], 90);
+                hostile.Adjust(squad[i], squad[i + 1], -90);
+            }
+
+            Assert.Greater(happy.Chemistry(world, club), hostile.Chemistry(world, club),
+                "A squad full of friends should out-score one full of feuds.");
+        }
+
+        [Test]
+        public void ChemistryIsNeutralWithoutAnyBonds()
+        {
+            WorldDatabase world = WorldGenerator.Generate(9292UL, null);
+            RelationshipSystem system = new RelationshipSystem(world.Players.Count + 64);
+
+            float chemistry = system.Chemistry(world, 0);
+            Assert.That(chemistry, Is.InRange(0.3f, 0.7f),
+                "With no relationships recorded, chemistry should sit near neutral.");
+        }
+
+        [Test]
+        public void SellingAFriendUpsetsThoseLeftBehind()
+        {
+            WorldDatabase world = WorldGenerator.Generate(9393UL, null);
+            int club = 0;
+            List<int> squad = world.Clubs.Squad[club];
+
+            RelationshipSystem system = new RelationshipSystem(world.Players.Count + 64);
+
+            int leaving = squad[0];
+            int friend = squad[1];
+            system.Adjust(leaving, friend, 85);
+
+            world.Players.Morale[friend] = 80;
+            byte before = world.Players.Morale[friend];
+
+            system.PlayerLeft(world, leaving, club);
+
+            Assert.Less(world.Players.Morale[friend], before,
+                "Losing a close friend should cost morale.");
+        }
+
+        [Test]
+        public void WeeklyLifeProducesBondsWithoutError()
+        {
+            WorldDatabase world = WorldGenerator.Generate(9494UL, null);
+            RelationshipSystem system = new RelationshipSystem(world.Players.Count + 64);
+            Rng rng = new Rng(5);
+
+            for (int week = 0; week < 40; week++) system.RunWeek(world, rng, 0);
+
+            Assert.Greater(system.Count, 0, "Forty weeks together should produce some bonds.");
+        }
+
+        [Test]
+        public void RelationshipsSurviveSaveAndLoad()
+        {
+            WorldDatabase world = WorldGenerator.Generate(9595UL, null);
+            RelationshipSystem system = new RelationshipSystem(world.Players.Count + 64);
+
+            system.Adjust(4, 9, 65);
+            system.Adjust(4, 12, -70);
+            system.SetMentor(20, 31);
+
+            CareerState career = new CareerState();
+            career.ClubId = 0;
+
+            byte[] bytes = WorldSerializer.Save(world, career, system);
+
+            CareerState loadedCareer;
+            RelationshipSystem loaded;
+            WorldDatabase loadedWorld = WorldSerializer.Load(bytes, out loadedCareer, out loaded);
+
+            Assert.IsNotNull(loadedWorld);
+            Assert.IsNotNull(loaded, "The dressing room should come back with the save.");
+
+            Assert.AreEqual(65, loaded.Get(loaded.Find(4, 9)).Strength);
+            Assert.AreEqual(-70, loaded.Get(loaded.Find(4, 12)).Strength);
+            Assert.AreEqual(20, loaded.MentorOf(31), "Mentoring direction must survive the round trip.");
+
+            // And the reconstructed chains are walkable from both ends.
+            List<int> bonds = new List<int>();
+            loaded.Collect(4, bonds);
+            Assert.AreEqual(2, bonds.Count);
+        }
+
+        [Test]
+        public void ASaveWithoutADressingRoomStillLoads()
+        {
+            WorldDatabase world = WorldGenerator.Generate(9696UL, null);
+            CareerState career = new CareerState();
+
+            // The two-argument overload writes no relationships at all.
+            byte[] bytes = WorldSerializer.Save(world, career);
+
+            CareerState loadedCareer;
+            RelationshipSystem loaded;
+            Assert.IsNotNull(WorldSerializer.Load(bytes, out loadedCareer, out loaded));
+            Assert.IsNull(loaded, "No dressing room was written, so none should come back.");
+        }
+    }
+
+    [TestFixture]
+    public class ChemistryInMatchTests
+    {
+        private static void Prepare(WorldDatabase world, TeamTactics tactics, int club)
+        {
+            List<int> squad = world.Clubs.Squad[club];
+            HashSet<int> used = new HashSet<int>();
+            FormationSlot[] slots = tactics.Slots();
+
+            for (int slot = 0; slot < Formation.SlotCount && slot < slots.Length; slot++)
+            {
+                Position position = slots[slot].Position;
+                int best = -1;
+                float bestScore = -1f;
+
+                for (int i = 0; i < squad.Count; i++)
+                {
+                    int player = squad[i];
+                    if (used.Contains(player)) continue;
+
+                    float score = world.Players.EffectiveAbility(player, position);
+                    if (score > bestScore)
+                    {
+                        bestScore = score;
+                        best = player;
+                    }
+                }
+
+                tactics.Selection[slot] = best;
+                if (best >= 0) used.Add(best);
+            }
+        }
+
+        [Test]
+        public void ChemistryDefaultsToNeutral()
+        {
+            WorldDatabase world = WorldGenerator.Generate(9797UL, null);
+            MatchEngine engine = new MatchEngine(world, 1UL);
+
+            int league = world.Nations.TopLeague[0];
+            int home = world.Competitions.Clubs[league][0];
+            int away = world.Competitions.Clubs[league][1];
+
+            TeamTactics homeTactics = new TeamTactics();
+            TeamTactics awayTactics = new TeamTactics();
+            Prepare(world, homeTactics, home);
+            Prepare(world, awayTactics, away);
+
+            engine.Setup(home, away, homeTactics, awayTactics);
+
+            Assert.AreEqual(0.5f, engine.Home.Chemistry, 0.001f,
+                "An engine given no chemistry must behave neutrally.");
+        }
+
+        [Test]
+        public void AHappyDressingRoomPassesMoreAccurately()
+        {
+            // Same fixture, same seed, same tactics — only chemistry differs.
+            float poor = PassAccuracyWithChemistry(0f);
+            float excellent = PassAccuracyWithChemistry(1f);
+
+            Assert.Greater(excellent, poor,
+                "A settled squad should complete a higher share of its passes.");
+        }
+
+        private static float PassAccuracyWithChemistry(float chemistry)
+        {
+            WorldDatabase world = WorldGenerator.Generate(9898UL, null);
+
+            int league = world.Nations.TopLeague[0];
+            int home = world.Competitions.Clubs[league][0];
+            int away = world.Competitions.Clubs[league][1];
+
+            TeamTactics homeTactics = new TeamTactics();
+            TeamTactics awayTactics = new TeamTactics();
+            Prepare(world, homeTactics, home);
+            Prepare(world, awayTactics, away);
+
+            MatchEngine engine = new MatchEngine(world, 4242UL);
+            engine.Setup(home, away, homeTactics, awayTactics);
+            engine.SetChemistry(0, chemistry);
+
+            int guard = 0;
+            while (!engine.IsFinished && guard++ < 400)
+            {
+                if (engine.Phase == MatchPhase.HalfTime) engine.StartSecondHalf();
+                engine.Advance(30f);
+            }
+
+            return engine.Home.Stats.PassAccuracy;
+        }
+    }
+}

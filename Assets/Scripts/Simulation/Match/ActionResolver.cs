@@ -80,6 +80,10 @@ namespace Dugout.Simulation
             if (throughBall) accuracy *= 0.78f;
             if (longPass) accuracy *= 0.85f;
 
+            // A settled dressing room finds team-mates more reliably. Deliberately a small effect:
+            // chemistry should tilt a season, not decide a match.
+            accuracy *= MathX.Lerp(0.93f, 1.06f, team.Chemistry);
+
             // Weaker foot costs accuracy.
             accuracy *= FootPenalty(carrier, aim);
 

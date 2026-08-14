@@ -62,7 +62,8 @@ namespace Dugout.App
         /// Serialises now and writes in the background. Serialisation must stay on the main thread
         /// because it walks the live world; only the file I/O is safe to move off it.
         /// </summary>
-        public void SaveAsync(string slot, WorldDatabase world, CareerState career)
+        public void SaveAsync(string slot, WorldDatabase world, CareerState career,
+            RelationshipSystem relationships)
         {
             if (world == null) return;
 
@@ -73,7 +74,7 @@ namespace Dugout.App
             byte[] bytes;
             try
             {
-                bytes = WorldSerializer.Save(world, career);
+                bytes = WorldSerializer.Save(world, career, relationships);
             }
             catch (Exception e)
             {

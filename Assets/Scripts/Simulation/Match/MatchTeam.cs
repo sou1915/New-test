@@ -84,6 +84,12 @@ namespace Dugout.Simulation
         public int SubsUsed;
         public int SubsAllowed = 5;
 
+        /// <summary>
+        /// Dressing-room chemistry, 0 to 1 with 0.5 neutral. Supplied by the caller so the match
+        /// engine stays independent of the relationship system; it only consumes the number.
+        /// </summary>
+        public float Chemistry = 0.5f;
+
         /// <summary>True while the team is attacking towards Y = Pitch.Length.</summary>
         public bool AttackingPositiveY;
 

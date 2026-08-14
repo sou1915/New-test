@@ -15,10 +15,15 @@ namespace Dugout.Simulation
     /// </summary>
     public static class WorldSerializer
     {
-        public const int FormatVersion = 1;
+        public const int FormatVersion = 2;
         private const uint Magic = 0x44475431; // "DGT1"
 
         public static byte[] Save(WorldDatabase db, CareerState career)
+        {
+            return Save(db, career, null);
+        }
+
+        public static byte[] Save(WorldDatabase db, CareerState career, RelationshipSystem relationships)
         {
             SaveWriter w = new SaveWriter(8 * 1024 * 1024);
 
@@ -38,12 +43,23 @@ namespace Dugout.Simulation
             WriteHistory(w, db.History);
             WriteCareer(w, career);
 
+            w.Bool(relationships != null);
+            if (relationships != null) relationships.Write(w);
+
             return w.ToArray();
         }
 
         public static WorldDatabase Load(byte[] data, out CareerState career)
         {
+            RelationshipSystem ignored;
+            return Load(data, out career, out ignored);
+        }
+
+        public static WorldDatabase Load(byte[] data, out CareerState career,
+            out RelationshipSystem relationships)
+        {
             career = null;
+            relationships = null;
             SaveReader r = new SaveReader(data);
 
             uint magic = unchecked((uint)r.Int());
@@ -67,6 +83,12 @@ namespace Dugout.Simulation
             db.History = ReadHistory(r);
             db.Careers = new CareerHistory(4096);
             career = ReadCareer(r);
+
+            // Version 1 saves stop here; anything older simply has no dressing room recorded.
+            if (version >= 2 && !r.AtEnd && r.Bool())
+            {
+                relationships = RelationshipSystem.Read(r, db.Players.Count + 4096);
+            }
 
             RebuildSquads(db);
             return db;

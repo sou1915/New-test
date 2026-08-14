@@ -77,6 +77,9 @@ namespace Dugout.Simulation
 
         public int PlayerClub = -1;
 
+        /// <summary>Optional: set by the world simulation so departures can unsettle friends.</summary>
+        public RelationshipSystem Relationships;
+
         public TransferMarket(WorldDatabase db, Rng rng, NewsSystem news)
         {
             _db = db;
@@ -312,6 +315,9 @@ namespace Dugout.Simulation
 
             if (from >= 0)
             {
+                // Friends of a departing player take it badly, so do this before he is removed.
+                if (Relationships != null) Relationships.PlayerLeft(_db, player, from);
+
                 _db.Clubs.Unregister(from, player);
                 _db.Clubs.Balance[from] += offer.Fee;
                 _db.Clubs.TransferBudget[from] += offer.Fee / 2;

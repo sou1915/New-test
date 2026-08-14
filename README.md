@@ -134,6 +134,20 @@ move however good the wage; a 33-year-old will not sign for five years; a homesi
 going abroad. Rival clubs bid for your squad on the same terms, and the discounting works in both
 directions when you are the one being offered a staged deal.
 
+### The dressing room is modelled, and it plays
+
+Relationships form from things that actually happen — shared nationality, time at the club,
+playing in the same eleven — and fray from unhappiness or two players competing for one shirt. A
+friendship that sours becomes a rivalry without anything deciding that separately.
+
+They aggregate into a squad chemistry figure the match engine reads, so a dressing room that has
+turned genuinely passes worse. Senior professionals take young players under their wing, and an
+explicit mentoring bond is worth considerably more to development than merely sharing a squad with
+a good pro. Selling a popular player costs his friends morale.
+
+Storage follows the career-history pattern: one flat array with a per-player linked list, because
+40,000 players with a handful of bonds each would otherwise be 40,000 small collections.
+
 ### The world keeps moving
 
 Simulating 130 leagues at full detail every week would be impossible on a phone, so detail is
@@ -183,9 +197,11 @@ There is no C# compiler in the environment this was written in, so two things st
 
 **`tools/cscheck.py`** — a structural checker, run by CI on every push. It parses every `.cs` file
 and reports brace/paren imbalance, duplicate member signatures, static access to members that do
-not exist, instantiation of unknown types, and assembly-layer violations. It is not a compiler and
-will not catch type errors, but it caught several real bugs while this was being written, including
-a `Screen` class that silently shadowed `UnityEngine.Screen`.
+not exist, instantiation of unknown types, assembly-layer violations, and identifiers used in a static
+method that are not in scope. It is not a compiler and will not catch type errors, but it caught
+several real bugs while this was being written — a `Screen` class that silently shadowed
+`UnityEngine.Screen`, and a helper call pasted into a method whose signature lacked the arguments
+it needed.
 
 **`Assets/Tests/EditMode/`** — NUnit tests for the engine-free layers, runnable in Unity's Test
 Runner and in CI. They cover the calendar, RNG determinism, formation validity, save round-trips,
@@ -204,8 +220,6 @@ Named plainly, because a list of what is missing is more useful than a list of w
 
 - **Press conferences and media interaction.** The news system generates stories from real events;
   the manager cannot yet respond to them.
-- **Player relationships and dressing-room dynamics.** Morale, unhappiness and transfer requests
-  work; friendships, cliques and mentoring groups do not.
 - **Continental group stages.** Continental competitions are straight knockouts for now.
 - **International football.** Nations exist; national teams do not.
 - **Player animation beyond procedural.** Limbs are driven by a phase counter; there is no

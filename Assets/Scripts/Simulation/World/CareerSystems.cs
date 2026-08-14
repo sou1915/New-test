@@ -182,7 +182,8 @@ namespace Dugout.Simulation
     /// </summary>
     public static class DevelopmentSystem
     {
-        public static void Step(WorldDatabase db, Rng rng, int player, int club)
+        public static void Step(WorldDatabase db, Rng rng, int player, int club,
+            RelationshipSystem relationships)
         {
             PlayerTable players = db.Players;
             if (players.State[player] != (byte)PlayerStatus.Active) return;
@@ -203,7 +204,7 @@ namespace Dugout.Simulation
                 float facilities = MathX.Remap(db.Clubs.TrainingFacilities[club], 1f, 20f, 0.7f, 1.35f);
                 float determination = MathX.Remap(players.GetAttr(player, Attr.Determination),
                     1f, 20f, 0.75f, 1.3f);
-                float mentoring = MentoringBonus(db, club, player, age);
+                float mentoring = MentoringBonus(db, club, player, age, relationships);
 
                 drift *= playingBoost * facilities * determination * mentoring;
             }
@@ -236,10 +237,29 @@ namespace Dugout.Simulation
             RevalueAndReputation(db, player, club, age);
         }
 
-        /// <summary>An experienced professional in the squad speeds up the youngsters around him.</summary>
-        private static float MentoringBonus(WorldDatabase db, int club, int player, int age)
+        /// <summary>
+        /// An experienced professional speeds up the youngsters around him. An explicit mentoring
+        /// bond from the dressing room is worth considerably more than merely sharing a squad with
+        /// a good pro, which is what makes those bonds worth having.
+        /// </summary>
+        private static float MentoringBonus(WorldDatabase db, int club, int player, int age,
+            RelationshipSystem relationships)
         {
             if (age > 23) return 1f;
+
+            if (relationships != null)
+            {
+                int mentor = relationships.MentorOf(player);
+                if (mentor >= 0 && db.Players.Club[mentor] == club)
+                {
+                    // Scaled by how good a professional the mentor actually is.
+                    float quality = MathX.Remap(
+                        db.Players.GetHidden(mentor, Hidden.Professionalism) * 0.5f
+                        + db.Players.GetAttr(mentor, Attr.Leadership) * 0.5f,
+                        1f, 20f, 1.10f, 1.40f);
+                    return quality;
+                }
+            }
 
             List<int> squad = db.Clubs.Squad[club];
             if (squad == null) return 1f;
@@ -251,7 +271,7 @@ namespace Dugout.Simulation
                 if (db.Players.Age(mate, db.Today) < 28) continue;
                 if (db.Players.HasTrait(mate, Trait.Mentor) || db.Players.HasTrait(mate, Trait.Professional))
                 {
-                    return 1.18f;
+                    return 1.12f;
                 }
             }
 

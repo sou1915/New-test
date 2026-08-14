@@ -404,6 +404,90 @@ def check_unknown_types(files, sources, types):
                           % (rel(path), line_of(code, m.start()), name))
 
 
+
+CSHARP_KEYWORDS = {
+    "abstract", "as", "base", "bool", "break", "byte", "case", "catch", "char", "checked", "class",
+    "const", "continue", "decimal", "default", "delegate", "do", "double", "else", "enum", "event",
+    "explicit", "extern", "false", "finally", "fixed", "float", "for", "foreach", "goto", "if",
+    "implicit", "in", "int", "interface", "internal", "is", "lock", "long", "namespace", "new",
+    "null", "object", "operator", "out", "override", "params", "private", "protected", "public",
+    "readonly", "ref", "return", "sbyte", "sealed", "short", "sizeof", "stackalloc", "static",
+    "string", "struct", "switch", "this", "throw", "true", "try", "typeof", "uint", "ulong",
+    "unchecked", "unsafe", "ushort", "using", "var", "virtual", "void", "volatile", "while",
+    "value", "nameof", "when", "where", "yield", "get", "set", "add", "remove", "async", "await",
+    "partial", "global", "dynamic", "from", "select", "orderby",
+}
+
+STATIC_METHOD_RE = re.compile(
+    r"\b(?:public|internal|protected|private)\s+static\s+"
+    r"(?:(?:readonly|extern|unsafe|new|partial|async)\s+)*"
+    r"(?:[A-Za-z_][\w<>,\.\[\]\?]*)\s+([A-Za-z_]\w*)\s*\(([^)]*)\)\s*(?=\{)"
+)
+
+
+def declared_names_in(body):
+    """Locals, parameters of lambdas, foreach variables and out-vars declared inside a body."""
+    names = set()
+
+    # `Type name = ...`, `Type name;`, `Type name)` etc.
+    for m in re.finditer(r"\b[A-Za-z_][\w<>,\.\[\]\?]*\s+([a-z_]\w*)\s*(?==[^=]|;|\)|,|\bin\b)", body):
+        names.add(m.group(1))
+    # `out Type name`
+    for m in re.finditer(r"\bout\s+[A-Za-z_][\w<>\.\[\]\?]*\s+([a-z_]\w*)", body):
+        names.add(m.group(1))
+    # lambda parameters: `x =>` and `(a, b) =>`
+    for m in re.finditer(r"\(?\s*([a-z_]\w*)\s*\)?\s*=>", body):
+        names.add(m.group(1))
+    for m in re.finditer(r"\(([^)]*)\)\s*=>", body):
+        for piece in m.group(1).split(","):
+            token = re.sub(r"[^\w]", "", piece.strip().split(" ")[-1])
+            if re.match(r"^[a-z_]\w*$", token):
+                names.add(token)
+    # `foreach (Type name in ...)`
+    for m in re.finditer(r"\bforeach\s*\(\s*[A-Za-z_][\w<>,\.\[\]\?]*\s+([a-z_]\w*)\s+in\b", body):
+        names.add(m.group(1))
+    return names
+
+
+def check_static_method_scope(files, sources, types):
+    """
+    Flags identifiers used inside a static method that are not parameters, locals, or members of
+    the enclosing type. Static methods cannot see instance state, which makes the scope closed
+    enough to check without a full symbol table — and this is precisely the mistake of pasting a
+    call into a method whose signature lacks the arguments it needs.
+    """
+    known_type_names = {info["name"] for info in types.values()}
+
+    for key, info in types.items():
+        body = info["body"]
+        members = info["members"]
+
+        for m in STATIC_METHOD_RE.finditer(body):
+            method_name = m.group(1)
+            params = m.group(2)
+            method_body = extract_body(body, m.end() - 1)
+            if not method_body:
+                continue
+
+            allowed = set(members) | CSHARP_KEYWORDS | known_type_names | KNOWN_EXTERNAL
+            allowed |= declared_names_in(method_body)
+
+            for piece in params.split(","):
+                declaration = piece.split("=")[0]
+                tokens = declaration.replace("this ", "").strip().split()
+                if tokens:
+                    allowed.add(tokens[-1])
+
+            # Only lowercase identifiers not preceded by a dot: locals and parameters by convention.
+            for use in re.finditer(r"(?<![\w.])([a-z_]\w*)\s*(?![\w(]|\s*=>)", method_body):
+                name = use.group(1)
+                if name in allowed:
+                    continue
+                errors.append("%s: '%s.%s' uses undeclared identifier '%s'"
+                              % (rel(info["file"]), info["name"], method_name, name))
+                break
+
+
 def check_engine_purity(files, sources):
     for path in files:
         r = rel(path)
@@ -434,6 +518,7 @@ def main():
     check_duplicate_members(types)
     check_static_access(files, sources, types)
     check_unknown_types(files, sources, types)
+    check_static_method_scope(files, sources, types)
     check_engine_purity(files, sources)
 
     print("checked %d files, %d types" % (len(files), len(types)))

@@ -181,6 +181,63 @@ namespace Dugout.UI
             return column;
         }
 
+        /// <summary>
+        /// Who this player gets on with. Shown on the profile rather than a screen of its own,
+        /// because the question a manager asks is always "who will selling him upset?".
+        /// </summary>
+        private static VisualElement BuildRelationshipsCard(GameContext context, GameUI ui, int player)
+        {
+            VisualElement card = Widgets.Card("Dressing Room");
+
+            RelationshipSystem relationships = context.Relationships;
+            if (relationships == null)
+            {
+                card.Add(Widgets.Text("No dressing-room data.", Theme.FontSmall, Theme.Dim));
+                return card;
+            }
+
+            List<int> bonds = new List<int>(12);
+            relationships.Collect(player, bonds);
+
+            int shown = 0;
+            for (int i = 0; i < bonds.Count && shown < 6; i++)
+            {
+                Relationship bond = relationships.Get(bonds[i]);
+
+                // Passing acquaintances are noise; only report bonds that mean something.
+                if (bond.Strength > -25 && bond.Strength < 30
+                    && bond.Kind != (byte)RelationshipKind.Mentor) continue;
+
+                int other = bond.Other(player);
+                VisualElement row = Widgets.Row(24f);
+
+                Label name = Widgets.LinkLabel(context.World.PlayerName(other), Theme.FontSmall,
+                    () => ui.OpenPlayerProfile(other), Theme.White);
+                name.style.flexGrow = 1f;
+                row.Add(name);
+
+                string label = RelationshipSystem.KindName((RelationshipKind)bond.Kind);
+                if (bond.Kind == (byte)RelationshipKind.Mentor)
+                {
+                    label = bond.A == player ? "Mentors him" : "Mentored by";
+                }
+
+                Color colour = bond.Strength >= 30 ? Theme.Positive
+                    : bond.Strength <= -25 ? Theme.Negative : Theme.Muted;
+
+                row.Add(Widgets.Text(label, Theme.FontTiny, colour));
+                card.Add(row);
+                shown++;
+            }
+
+            if (shown == 0)
+            {
+                card.Add(Widgets.Text("No strong bonds either way.", Theme.FontSmall, Theme.Dim));
+            }
+
+            return card;
+        }
+
         private static VisualElement BuildCareerColumn(GameContext context, GameUI ui, int player)
         {
             WorldDatabase db = context.World;
@@ -215,6 +272,7 @@ namespace Dugout.UI
             column.Add(career);
 
             column.Add(BuildDevelopmentGraph(db, player));
+            column.Add(BuildRelationshipsCard(context, ui, player));
 
             VisualElement history = Widgets.Card("History");
             List<CareerSpell> spells = new List<CareerSpell>(12);

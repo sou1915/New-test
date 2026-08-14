@@ -19,6 +19,7 @@ namespace Dugout.Simulation
 
         public readonly NewsSystem News;
         public readonly TransferMarket Transfers;
+        public RelationshipSystem Relationships { get; private set; }
 
         /// <summary>The club the human manages. Everything tiers outward from this.</summary>
         public int PlayerClub = -1;
@@ -35,6 +36,16 @@ namespace Dugout.Simulation
             _rng = rng;
             News = new NewsSystem(db);
             Transfers = new TransferMarket(db, rng, News);
+            Relationships = new RelationshipSystem(db.Players.Count + 4096);
+            Transfers.Relationships = Relationships;
+        }
+
+        /// <summary>Replaces the dressing room with one restored from a save.</summary>
+        public void AdoptRelationships(RelationshipSystem relationships)
+        {
+            if (relationships == null) return;
+            Relationships = relationships;
+            Transfers.Relationships = relationships;
         }
 
         /// <summary>
@@ -96,6 +107,7 @@ namespace Dugout.Simulation
             if (today.DayOfWeek == 2) // Monday
             {
                 WeeklyTraining();
+                WeeklyRelationships();
                 WeeklyMorale();
                 WeeklyFinances();
                 Transfers.RunWeeklyAiActivity(IsTransferWindowOpen(today));
@@ -320,6 +332,23 @@ namespace Dugout.Simulation
             }
         }
 
+        /// <summary>
+        /// Dressing-room life. Only the player's own club and a sample of others are run: squad
+        /// chemistry is only ever read for clubs in a live match, so simulating every dressing room
+        /// in the world every week would be paying for something nobody looks at.
+        /// </summary>
+        private void WeeklyRelationships()
+        {
+            if (PlayerClub >= 0) Relationships.RunWeek(_db, _rng, PlayerClub);
+
+            int sample = MathX.Max(4, _db.Clubs.Count / 40);
+            for (int i = 0; i < sample; i++)
+            {
+                int club = _rng.Next(_db.Clubs.Count);
+                if (club != PlayerClub) Relationships.RunWeek(_db, _rng, club);
+            }
+        }
+
         private void WeeklyMorale()
         {
             PlayerTable players = _db.Players;
@@ -406,7 +435,7 @@ namespace Dugout.Simulation
 
                 for (int i = 0; i < squad.Count; i++)
                 {
-                    DevelopmentSystem.Step(_db, _rng, squad[i], club);
+                    DevelopmentSystem.Step(_db, _rng, squad[i], club, Relationships);
                 }
             }
         }

@@ -80,10 +80,12 @@ namespace Dugout.App
             if (existing != null)
             {
                 CareerState career;
-                WorldDatabase loaded = WorldSerializer.Load(existing, out career);
+                RelationshipSystem relationships;
+                WorldDatabase loaded = WorldSerializer.Load(existing, out career, out relationships);
                 if (loaded != null && career != null)
                 {
                     BuildContext(loaded, career);
+                    if (relationships != null) _context.Simulation.AdoptRelationships(relationships);
                     FinishLoading();
                     yield break;
                 }
@@ -263,6 +265,17 @@ namespace Dugout.App
 
             _matchControl = new MatchControl(_engine);
 
+            // Dressing-room chemistry is computed here rather than inside the engine, which knows
+            // nothing about relationships and only consumes the resulting number.
+            RelationshipSystem relationships = _context.Relationships;
+            if (relationships != null)
+            {
+                _engine.SetChemistry(playingAtHome ? 0 : 1,
+                    relationships.Chemistry(_context.World, _context.ClubId));
+                _engine.SetChemistry(playingAtHome ? 1 : 0,
+                    relationships.Chemistry(_context.World, opponent));
+            }
+
             int quality = QualitySettings.GetQualityLevel();
             _presenter = MatchPresenter.Create(transform, _engine, quality);
             _matchScreen = MatchScreen.Create(transform, _context, _engine, _presenter);
@@ -385,7 +398,8 @@ namespace Dugout.App
         private void SaveNow()
         {
             if (_context == null) return;
-            _saves.SaveAsync(SaveManager.AutoSaveSlot, _context.World, _context.Career);
+            _saves.SaveAsync(SaveManager.AutoSaveSlot, _context.World, _context.Career,
+                _context.Relationships);
         }
 
         private void OnApplicationPause(bool paused)

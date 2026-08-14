@@ -43,6 +43,11 @@ namespace Dugout.Simulation
             get { return Simulation == null ? null : Simulation.Transfers; }
         }
 
+        public RelationshipSystem Relationships
+        {
+            get { return Simulation == null ? null : Simulation.Relationships; }
+        }
+
         public GameDate Today
         {
             get { return World == null ? new GameDate(0) : World.Today; }

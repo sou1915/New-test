@@ -328,6 +328,18 @@ namespace Dugout.UI
             AddConfidence("Board", db.Clubs.BoardConfidence[club]);
             AddConfidence("Supporters", db.Clubs.FanConfidence[club]);
 
+            RelationshipSystem relationships = Context.Relationships;
+            if (relationships != null)
+            {
+                float chemistry = relationships.Chemistry(db, club);
+                AddConfidence("Dressing room", MathX.RoundToInt(chemistry * 100f));
+
+                Label mood = Widgets.Text(RelationshipSystem.DescribeChemistry(chemistry),
+                    Theme.FontTiny, Theme.Muted);
+                mood.style.whiteSpace = WhiteSpace.Normal;
+                _boardCard.Add(mood);
+            }
+
             _boardCard.Add(Widgets.Divider());
 
             VisualElement money = Widgets.Row();
