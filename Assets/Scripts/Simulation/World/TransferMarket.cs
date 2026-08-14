@@ -72,6 +72,9 @@ namespace Dugout.Simulation
         /// <summary>Players their clubs are actively willing to sell.</summary>
         public readonly HashSet<int> TransferListed = new HashSet<int>();
 
+        /// <summary>Players the human manager is tracking. Purely a convenience for the UI.</summary>
+        public readonly List<int> Shortlist = new List<int>(32);
+
         public int PlayerClub = -1;
 
         public TransferMarket(WorldDatabase db, Rng rng, NewsSystem news)
@@ -358,6 +361,8 @@ namespace Dugout.Simulation
 
             if (!windowOpen) return;
 
+            GenerateIncomingOffers();
+
             int clubCount = _db.Clubs.Count;
             int sample = MathX.Max(8, clubCount / 12);
 
@@ -515,6 +520,248 @@ namespace Dugout.Simulation
                     Offers.RemoveAt(i);
                 }
             }
+        }
+
+        // ---- the player's own decision -------------------------------------------
+
+        /// <summary>
+        /// Whether the footballer accepts personal terms. Separate from the fee entirely: a club
+        /// can agree a transfer and still lose the player because he did not fancy the move, which
+        /// is where a lot of real transfer sagas actually die.
+        /// </summary>
+        public bool WouldAcceptContract(int player, int club, int wage, int years, out string reason)
+        {
+            int demand = WageDemand(player, club);
+
+            if (wage < demand * 0.9f)
+            {
+                reason = "He is looking for closer to " + Money.FormatWeekly(demand) + ".";
+                return false;
+            }
+
+            int fromClub = _db.Players.Club[player];
+            if (fromClub >= 0)
+            {
+                int gap = _db.Clubs.Reputation[fromClub] - _db.Clubs.Reputation[club];
+                int ambition = _db.Players.GetHidden(player, Hidden.Ambition);
+
+                // An ambitious player at a bigger club needs more than money to drop down.
+                if (gap > 25 && ambition >= 14 && wage < demand * 1.35f)
+                {
+                    reason = "He does not see this as a step forward in his career.";
+                    return false;
+                }
+
+                // Homesickness makes a move abroad a harder sell.
+                bool abroad = _db.Clubs.Nation[club] != _db.Players.Nation[player];
+                if (abroad && _db.Players.HasTrait(player, Trait.Homesick) && !_rng.Chance(0.35f))
+                {
+                    reason = "He is reluctant to move abroad.";
+                    return false;
+                }
+            }
+
+            // Very short or very long deals suit different players.
+            int age = _db.Players.Age(player, _db.Today);
+            if (age >= 32 && years > 3)
+            {
+                reason = "At his age he will not commit to that length of contract.";
+                return false;
+            }
+
+            reason = null;
+            return true;
+        }
+
+        /// <summary>Contract length the player would prefer, used to seed the negotiation screen.</summary>
+        public int PreferredContractYears(int player)
+        {
+            int age = _db.Players.Age(player, _db.Today);
+            if (age <= 21) return 5;
+            if (age <= 27) return 4;
+            if (age <= 30) return 3;
+            if (age <= 33) return 2;
+            return 1;
+        }
+
+        // ---- incoming interest ----------------------------------------------------
+
+        /// <summary>
+        /// Offers arriving for the manager's own players. Generated weekly during a window: rival
+        /// clubs bid for anyone listed, unsettled, or simply good enough to attract attention.
+        /// </summary>
+        public void GenerateIncomingOffers()
+        {
+            if (PlayerClub < 0) return;
+
+            List<int> squad = _db.Clubs.Squad[PlayerClub];
+            if (squad == null || squad.Count == 0) return;
+
+            int attempts = 4;
+            for (int a = 0; a < attempts; a++)
+            {
+                int player = squad[_rng.Next(squad.Count)];
+
+                bool listed = TransferListed.Contains(player);
+                bool unsettled = _db.Players.Unhappiness[player] > 55;
+                int reputation = _db.Players.Reputation[player];
+
+                // Unlisted, settled, unremarkable players are mostly left alone.
+                float chance = listed ? 0.45f : unsettled ? 0.25f : reputation > 130 ? 0.10f : 0.02f;
+                if (!_rng.Chance(chance)) continue;
+
+                int buyer = FindPlausibleBuyer(player);
+                if (buyer < 0) continue;
+
+                // Already bidding for him?
+                bool duplicate = false;
+                for (int i = 0; i < Offers.Count && !duplicate; i++)
+                {
+                    if (Offers[i].Player == player && Offers[i].FromClub == buyer) duplicate = true;
+                }
+                if (duplicate) continue;
+
+                long asking = AskingPrice(player);
+
+                // A serious bid, sometimes below the asking price to open negotiations.
+                long bid = (long)(asking * _rng.Range(listed ? 0.75f : 0.85f, 1.15f));
+                if (bid > _db.Clubs.TransferBudget[buyer]) continue;
+
+                TransferOffer offer = new TransferOffer();
+                offer.Kind = OfferKind.Transfer;
+                offer.State = OfferState.Pending;
+                offer.Player = player;
+                offer.FromClub = buyer;
+                offer.ToClub = PlayerClub;
+                offer.Fee = bid;
+                offer.Instalments = _rng.Chance(0.3f) ? _rng.Range(2, 5) : 1;
+                offer.SellOnPercent = _rng.Chance(0.25f) ? _rng.Range(5, 20) : 0;
+                offer.Date = _db.Today.Day;
+                offer.LastResponse = _db.ClubName(buyer) + " have made an offer for "
+                                     + _db.PlayerName(player) + ".";
+
+                Offers.Add(offer);
+
+                _news.Push(NewsCategory.Transfer,
+                    _db.ClubName(buyer) + " bid " + Money.Format(bid) + " for " + _db.PlayerName(player),
+                    "The offer is on the table and awaits your response.",
+                    PlayerClub, player, true);
+            }
+        }
+
+        /// <summary>A club that could plausibly want, and afford, this player.</summary>
+        private int FindPlausibleBuyer(int player)
+        {
+            int reputation = _db.Players.Reputation[player];
+            long asking = AskingPrice(player);
+
+            for (int attempt = 0; attempt < 40; attempt++)
+            {
+                int club = _rng.Next(_db.Clubs.Count);
+                if (club == PlayerClub) continue;
+                if (_db.Clubs.TransferBudget[club] < asking) continue;
+
+                // Clubs shop near their own level.
+                int gap = _db.Clubs.Reputation[club] - reputation;
+                if (gap < -20 || gap > 70) continue;
+
+                return club;
+            }
+
+            return -1;
+        }
+
+        /// <summary>
+        /// Accepts an incoming bid: the buying club then has to agree terms with the player, which
+        /// it may fail to do. Returns false with a reason when the deal collapses.
+        /// </summary>
+        public bool AcceptIncomingOffer(TransferOffer offer, out string reason)
+        {
+            if (offer.ToClub != PlayerClub)
+            {
+                reason = "That is not our player.";
+                return false;
+            }
+
+            offer.State = OfferState.Accepted;
+
+            int wage = WageDemand(offer.Player, offer.FromClub);
+            int years = PreferredContractYears(offer.Player);
+
+            string personalTerms;
+            if (!WouldAcceptContract(offer.Player, offer.FromClub, wage, years, out personalTerms))
+            {
+                offer.State = OfferState.Rejected;
+                offer.LastResponse = "The move collapsed over personal terms. " + personalTerms;
+                reason = offer.LastResponse;
+                return false;
+            }
+
+            Complete(offer, wage, years);
+            reason = null;
+            return true;
+        }
+
+        public void RejectIncomingOffer(TransferOffer offer)
+        {
+            offer.State = OfferState.Rejected;
+            offer.LastResponse = "You rejected the offer.";
+        }
+
+        /// <summary>Offers currently awaiting the manager's decision.</summary>
+        public void CollectIncoming(List<TransferOffer> into)
+        {
+            into.Clear();
+            for (int i = 0; i < Offers.Count; i++)
+            {
+                if (Offers[i].ToClub != PlayerClub) continue;
+                if (Offers[i].State != OfferState.Pending) continue;
+                into.Add(Offers[i]);
+            }
+        }
+
+        /// <summary>Offers the manager has made that are still live.</summary>
+        public void CollectOutgoing(List<TransferOffer> into)
+        {
+            into.Clear();
+            for (int i = 0; i < Offers.Count; i++)
+            {
+                if (Offers[i].FromClub != PlayerClub) continue;
+                if (Offers[i].State == OfferState.Completed
+                    || Offers[i].State == OfferState.Withdrawn) continue;
+                into.Add(Offers[i]);
+            }
+        }
+
+        /// <summary>
+        /// Searches the world for transfer targets. Sampled rather than exhaustive for the same
+        /// reason the AI's search is: 40,000 players is more than any scouting network sees.
+        /// </summary>
+        public void FindTargets(Position position, int maxAge, long maxFee, int minAbility,
+            int limit, List<int> into)
+        {
+            into.Clear();
+            if (PlayerClub < 0) return;
+
+            for (int p = 0; p < _db.Players.Count && into.Count < limit; p++)
+            {
+                if (_db.Players.State[p] != (byte)PlayerStatus.Active) continue;
+                if (_db.Players.Club[p] == PlayerClub) continue;
+                if (_db.Players.Age(p, _db.Today) > maxAge) continue;
+                if (_db.Players.GetPositionRating(p, position) < 14) continue;
+                if (_db.Players.CurrentAbility[p] < minAbility) continue;
+                if (AskingPrice(p) > maxFee) continue;
+
+                into.Add(p);
+            }
+
+            into.Sort((a, b) => _db.Players.CurrentAbility[b].CompareTo(_db.Players.CurrentAbility[a]));
+            if (into.Count > limit) into.RemoveRange(limit, into.Count - limit);
+        }
+
+        public void ToggleShortlist(int player)
+        {
+            if (!Shortlist.Remove(player)) Shortlist.Add(player);
         }
 
         /// <summary>Rival interest in the player's own squad, which unsettles people.</summary>

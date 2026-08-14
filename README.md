@@ -122,6 +122,18 @@ the treatment room. A Recovery focus restores condition instead of costing it.
 AI clubs make the same decision for themselves each week, reacting to squad fatigue and their own
 philosophy.
 
+### A transfer is two negotiations
+
+Buying someone means agreeing a fee with his club *and* terms with him, and either can fail on its
+own. The offer builder exposes instalments, appearance and goal bonuses and a sell-on clause, and
+shows the deal's present value live — because that discounted figure is what the selling club
+actually judges, not the headline fee.
+
+The player then decides separately. An ambitious footballer at a bigger club turns down a sideways
+move however good the wage; a 33-year-old will not sign for five years; a homesick one resists
+going abroad. Rival clubs bid for your squad on the same terms, and the discounting works in both
+directions when you are the one being offered a staged deal.
+
 ### The world keeps moving
 
 Simulating 130 leagues at full detail every week would be impossible on a phone, so detail is
@@ -194,8 +206,6 @@ Named plainly, because a list of what is missing is more useful than a list of w
   the manager cannot yet respond to them.
 - **Player relationships and dressing-room dynamics.** Morale, unhappiness and transfer requests
   work; friendships, cliques and mentoring groups do not.
-- **Contract negotiation UI.** The transfer and contract logic is complete; the negotiation screen
-  currently shows offers and responses rather than letting you construct a deal interactively.
 - **Continental group stages.** Continental competitions are straight knockouts for now.
 - **International football.** Nations exist; national teams do not.
 - **Player animation beyond procedural.** Limbs are driven by a phase counter; there is no

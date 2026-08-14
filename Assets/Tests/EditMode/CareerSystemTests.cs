@@ -354,3 +354,290 @@ namespace Dugout.Tests
         }
     }
 }
+
+namespace Dugout.Tests
+{
+    /// <summary>
+    /// The transfer market as the manager now drives it: constructing offers, the selling club's
+    /// answer, and the separate question of whether the footballer himself is interested.
+    /// </summary>
+    [TestFixture]
+    public class TransferNegotiationTests
+    {
+        private static WorldDatabase World(out TransferMarket market, out int club)
+        {
+            WorldDatabase world = WorldGenerator.Generate(8181UL, null);
+            Rng rng = new Rng(8181);
+            NewsSystem news = new NewsSystem(world);
+
+            market = new TransferMarket(world, rng, news);
+            club = 0;
+            market.PlayerClub = club;
+
+            // Remove money as a variable except where a test is specifically about it.
+            world.Clubs.TransferBudget[club] = 500000000L;
+            world.Clubs.WageBudget[club] = 10000000;
+            world.Clubs.WageSpend[club] = 0;
+
+            return world;
+        }
+
+        private static int SomeoneElsesPlayer(WorldDatabase world, int club)
+        {
+            for (int p = 0; p < world.Players.Count; p++)
+            {
+                if (world.Players.Club[p] >= 0 && world.Players.Club[p] != club) return p;
+            }
+            return -1;
+        }
+
+        [Test]
+        public void InstalmentsReduceWhatAnOfferIsWorth()
+        {
+            TransferOffer upFront = new TransferOffer();
+            upFront.Fee = 10000000L;
+            upFront.Instalments = 1;
+
+            TransferOffer staged = new TransferOffer();
+            staged.Fee = 10000000L;
+            staged.Instalments = 5;
+
+            Assert.Greater(upFront.PresentValue(), staged.PresentValue(),
+                "Paying over five years should be worth less than paying today.");
+        }
+
+        [Test]
+        public void AGenerousOfferIsAcceptedAndALowballIsNot()
+        {
+            TransferMarket market;
+            int club;
+            WorldDatabase world = World(out market, out club);
+
+            int target = SomeoneElsesPlayer(world, club);
+            Assert.GreaterOrEqual(target, 0);
+
+            long asking = market.AskingPrice(target);
+
+            TransferOffer generous = market.MakeOffer(club, target, (long)(asking * 1.6f), 1, 0, 0, 0);
+            Assert.AreEqual(OfferState.Accepted, market.Respond(generous));
+
+            TransferOffer lowball = market.MakeOffer(club, target, asking / 10, 1, 0, 0, 0);
+            Assert.AreEqual(OfferState.Rejected, market.Respond(lowball));
+            Assert.IsNotNull(lowball.LastResponse);
+        }
+
+        [Test]
+        public void ANearMissDrawsACounterOffer()
+        {
+            TransferMarket market;
+            int club;
+            WorldDatabase world = World(out market, out club);
+
+            int target = SomeoneElsesPlayer(world, club);
+            long asking = market.AskingPrice(target);
+
+            // Deliberately in the counter band: short of acceptance, well above dismissal.
+            TransferOffer offer = market.MakeOffer(club, target, (long)(asking * 0.78f), 1, 0, 0, 0);
+            OfferState state = market.Respond(offer);
+
+            Assert.That(state, Is.EqualTo(OfferState.Countered).Or.EqualTo(OfferState.Accepted));
+
+            if (state == OfferState.Countered)
+            {
+                Assert.Greater(offer.Fee, asking * 0.8f, "A counter should ask for more.");
+                Assert.IsNotNull(offer.LastResponse);
+            }
+        }
+
+        [Test]
+        public void MeetingAReleaseClauseForcesTheSale()
+        {
+            TransferMarket market;
+            int club;
+            WorldDatabase world = World(out market, out club);
+
+            int target = SomeoneElsesPlayer(world, club);
+
+            // A hardline club that would otherwise never sell.
+            world.Clubs.Negotiation[world.Players.Club[target]] = (byte)NegotiationStyle.Hardline;
+            world.Players.Status[target] = (byte)SquadStatus.Star;
+            world.Players.ReleaseClause[target] = 40000000;
+
+            TransferOffer offer = market.MakeOffer(club, target, 40000000L, 1, 0, 0, 0);
+            Assert.AreEqual(OfferState.Accepted, market.Respond(offer),
+                "A met release clause must override the club's wishes.");
+        }
+
+        [Test]
+        public void PersonalTermsCanFailAfterAFeeIsAgreed()
+        {
+            TransferMarket market;
+            int club;
+            WorldDatabase world = World(out market, out club);
+
+            int target = SomeoneElsesPlayer(world, club);
+            int demand = market.WageDemand(target, club);
+
+            string reason;
+            Assert.IsFalse(market.WouldAcceptContract(target, club, demand / 4, 3, out reason),
+                "A quarter of his wage demand should not be accepted.");
+            Assert.IsNotNull(reason);
+
+            Assert.IsTrue(market.WouldAcceptContract(target, club, (int)(demand * 1.5f),
+                market.PreferredContractYears(target), out reason), reason);
+        }
+
+        [Test]
+        public void VeteransRefuseLongContracts()
+        {
+            TransferMarket market;
+            int club;
+            WorldDatabase world = World(out market, out club);
+
+            int veteran = -1;
+            for (int p = 0; p < world.Players.Count && veteran < 0; p++)
+            {
+                if (world.Players.Club[p] < 0 || world.Players.Club[p] == club) continue;
+                if (world.Players.Age(p, world.Today) >= 33) veteran = p;
+            }
+
+            Assert.GreaterOrEqual(veteran, 0, "No veteran in the generated world to test with.");
+
+            int generous = market.WageDemand(veteran, club) * 3;
+            string reason;
+            Assert.IsFalse(market.WouldAcceptContract(veteran, club, generous, 5, out reason),
+                "A 33-year-old should not sign a five-year deal.");
+            Assert.IsNotNull(reason);
+        }
+
+        [Test]
+        public void CompletingATransferMovesThePlayerAndTheMoney()
+        {
+            TransferMarket market;
+            int club;
+            WorldDatabase world = World(out market, out club);
+
+            int target = SomeoneElsesPlayer(world, club);
+            int seller = world.Players.Club[target];
+
+            long buyerBalance = world.Clubs.Balance[club];
+            long sellerBalance = world.Clubs.Balance[seller];
+            int squadBefore = world.Clubs.Squad[club].Count;
+
+            long asking = market.AskingPrice(target);
+            TransferOffer offer = market.MakeOffer(club, target, (long)(asking * 1.6f), 1, 0, 0, 0);
+            Assert.AreEqual(OfferState.Accepted, market.Respond(offer));
+
+            Assert.IsTrue(market.Complete(offer, market.WageDemand(target, club), 4));
+
+            Assert.AreEqual(club, world.Players.Club[target]);
+            Assert.AreEqual(squadBefore + 1, world.Clubs.Squad[club].Count);
+            Assert.IsFalse(world.Clubs.Squad[seller].Contains(target));
+            Assert.Less(world.Clubs.Balance[club], buyerBalance);
+            Assert.Greater(world.Clubs.Balance[seller], sellerBalance);
+            Assert.AreEqual(OfferState.Completed, offer.State);
+
+            // And the deal is on the historical record.
+            Assert.Greater(world.History.Transfers.Count, 0);
+        }
+
+        [Test]
+        public void ListedPlayersAreCheaper()
+        {
+            TransferMarket market;
+            int club;
+            WorldDatabase world = World(out market, out club);
+
+            int target = SomeoneElsesPlayer(world, club);
+            long before = market.AskingPrice(target);
+
+            market.TransferListed.Add(target);
+            long after = market.AskingPrice(target);
+
+            Assert.Less(after, before, "Listing a player should lower his asking price.");
+        }
+
+        [Test]
+        public void IncomingOffersOnlyTargetOurOwnPlayers()
+        {
+            TransferMarket market;
+            int club;
+            WorldDatabase world = World(out market, out club);
+
+            // List a few to make bids likely, then generate several rounds.
+            List<int> squad = world.Clubs.Squad[club];
+            for (int i = 0; i < squad.Count && i < 5; i++) market.TransferListed.Add(squad[i]);
+
+            for (int round = 0; round < 40; round++) market.GenerateIncomingOffers();
+
+            List<TransferOffer> incoming = new List<TransferOffer>();
+            market.CollectIncoming(incoming);
+
+            for (int i = 0; i < incoming.Count; i++)
+            {
+                Assert.AreEqual(club, incoming[i].ToClub);
+                Assert.AreNotEqual(club, incoming[i].FromClub);
+                Assert.AreEqual(club, world.Players.Club[incoming[i].Player],
+                    "A club bid for someone who is not ours.");
+            }
+        }
+
+        [Test]
+        public void OutgoingAndIncomingAreKeptApart()
+        {
+            TransferMarket market;
+            int club;
+            WorldDatabase world = World(out market, out club);
+
+            int target = SomeoneElsesPlayer(world, club);
+            market.MakeOffer(club, target, market.AskingPrice(target), 1, 0, 0, 0);
+
+            List<TransferOffer> outgoing = new List<TransferOffer>();
+            List<TransferOffer> incoming = new List<TransferOffer>();
+
+            market.CollectOutgoing(outgoing);
+            market.CollectIncoming(incoming);
+
+            Assert.AreEqual(1, outgoing.Count);
+            Assert.AreEqual(0, incoming.Count);
+            Assert.AreEqual(club, outgoing[0].FromClub);
+        }
+
+        [Test]
+        public void TargetSearchRespectsItsFilters()
+        {
+            TransferMarket market;
+            int club;
+            WorldDatabase world = World(out market, out club);
+
+            List<int> results = new List<int>();
+            market.FindTargets(Position.ST, 24, 20000000L, 120, 20, results);
+
+            for (int i = 0; i < results.Count; i++)
+            {
+                int p = results[i];
+                Assert.LessOrEqual(world.Players.Age(p, world.Today), 24);
+                Assert.GreaterOrEqual(world.Players.CurrentAbility[p], 120);
+                Assert.GreaterOrEqual(world.Players.GetPositionRating(p, Position.ST), 14);
+                Assert.LessOrEqual(market.AskingPrice(p), 20000000L);
+                Assert.AreNotEqual(club, world.Players.Club[p]);
+            }
+        }
+
+        [Test]
+        public void ShortlistTogglesOnAndOff()
+        {
+            TransferMarket market;
+            int club;
+            WorldDatabase world = World(out market, out club);
+
+            int target = SomeoneElsesPlayer(world, club);
+
+            market.ToggleShortlist(target);
+            Assert.IsTrue(market.Shortlist.Contains(target));
+
+            market.ToggleShortlist(target);
+            Assert.IsFalse(market.Shortlist.Contains(target));
+        }
+    }
+}
