@@ -1,0 +1,43 @@
+# Unity generated
+[Ll]ibrary/
+[Tt]emp/
+[Oo]bj/
+[Bb]uild/
+[Bb]uilds/
+[Ll]ogs/
+[Uu]ser[Ss]ettings/
+[Mm]emoryCaptures/
+[Rr]ecordings/
+
+# Never commit generated solution / project files
+*.csproj
+*.unityproj
+*.sln
+*.suo
+*.user
+*.userprefs
+*.pidb
+*.booproj
+*.svd
+*.pdb
+*.mdb
+*.opendb
+*.VC.db
+
+# OS / editor noise
+.vs/
+.idea/
+.gradle/
+.DS_Store
+*.swp
+
+# Android build output
+*.apk
+*.aab
+*.keystore
+!Assets/**/*.keystore
+*.unitypackage
+
+# Crashlytics / profiler
+crashlytics-build.properties
+sysinfo.txt
