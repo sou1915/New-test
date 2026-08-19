@@ -180,6 +180,7 @@ namespace Dugout.UI
             AddScreen(new StaffScreen(), "Staff");
             AddScreen(new ClubScreen(), "Club");
             AddScreen(new LeagueScreen(), "League");
+            AddScreen(new CupsScreen(), "Cups");
             AddScreen(new InboxScreen(), "Inbox");
             AddScreen(new SearchScreen(), "Search");
             AddScreen(new SettingsScreen(), "Settings");

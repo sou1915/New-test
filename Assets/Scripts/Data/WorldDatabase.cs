@@ -100,6 +100,23 @@ namespace Dugout.Data
             return Standings[competition];
         }
 
+        public CupState CupFor(int competition)
+        {
+            if (Cups == null || competition < 0 || competition >= Cups.Length) return null;
+            return Cups[competition];
+        }
+
+        /// <summary>
+        /// Whether a fixture must produce a winner on the night. A continental group match is played
+        /// under a knockout competition but is emphatically not a tie — it is allowed to be drawn.
+        /// </summary>
+        public bool NeedsDecisiveResult(int competition, int round)
+        {
+            if (!Competitions.IsKnockout(competition)) return false;
+            CupState cup = CupFor(competition);
+            return cup == null || !cup.IsGroupFixture(round);
+        }
+
         public int LeagueOf(int club)
         {
             if (club < 0 || club >= Clubs.Count) return -1;

@@ -622,4 +622,313 @@ namespace Dugout.Tests
             return count == 0 ? 0f : total / count;
         }
     }
+
+    /// <summary>
+    /// The continental group phase. These are the tests that stop group stages being decorative:
+    /// a group has to be a real double round robin, a group match has to be allowed to end level,
+    /// and the whole competition has to resolve to a winner without human help.
+    /// </summary>
+    [TestFixture]
+    public class ContinentalGroupTests
+    {
+        private static WorldDatabase BuildWorld(ulong seed)
+        {
+            WorldDatabase world = WorldGenerator.Generate(seed, null);
+            SeasonScheduler.BuildSeason(world, new Rng(seed));
+            return world;
+        }
+
+        /// <summary>The first continental competition that drew groups, or -1.</summary>
+        private static int FindGroupCompetition(WorldDatabase world)
+        {
+            for (int c = 0; c < world.Competitions.Count; c++)
+            {
+                CupState cup = world.CupFor(c);
+                if (cup != null && cup.HasGroups) return c;
+            }
+            return -1;
+        }
+
+        [Test]
+        public void BigContinentalCupsDrawGroups()
+        {
+            WorldDatabase world = BuildWorld(4001UL);
+            int competition = FindGroupCompetition(world);
+
+            Assert.GreaterOrEqual(competition, 0,
+                "No continental competition drew a group phase.");
+
+            CupState cup = world.CupFor(competition);
+            Assert.That(cup.GroupCount, Is.EqualTo(4).Or.EqualTo(8),
+                "Group counts other than four or eight do not give a power-of-two knockout field.");
+
+            HashSet<int> seen = new HashSet<int>();
+            for (int g = 0; g < cup.GroupCount; g++)
+            {
+                LeagueStandings table = cup.Groups[g];
+                Assert.AreEqual(SeasonScheduler.GroupSize, table.Size,
+                    "Group " + CupState.GroupLabel(g) + " is the wrong size.");
+
+                for (int i = 0; i < table.Size; i++)
+                {
+                    Assert.IsTrue(seen.Add(table.Clubs[i]),
+                        world.ClubName(table.Clubs[i]) + " is in two groups at once.");
+                    Assert.AreEqual(g, cup.GroupOf(table.Clubs[i]),
+                        "The club-to-group index disagrees with the group table.");
+                }
+            }
+        }
+
+        [Test]
+        public void EveryGroupIsADoubleRoundRobin()
+        {
+            WorldDatabase world = BuildWorld(4002UL);
+            int competition = FindGroupCompetition(world);
+            Assert.GreaterOrEqual(competition, 0);
+
+            CupState cup = world.CupFor(competition);
+
+            Dictionary<int, int> played = new Dictionary<int, int>();
+            HashSet<long> pairings = new HashSet<long>();
+
+            for (int i = 0; i < world.Fixtures.Count; i++)
+            {
+                Fixture f = world.Fixtures[i];
+                if (f.Competition != competition) continue;
+                if (!cup.IsGroupFixture(f.Round)) continue;
+
+                Assert.AreEqual(cup.GroupOf(f.Home), cup.GroupOf(f.Away),
+                    "A group fixture pairs clubs from different groups.");
+
+                played[f.Home] = played.ContainsKey(f.Home) ? played[f.Home] + 1 : 1;
+                played[f.Away] = played.ContainsKey(f.Away) ? played[f.Away] + 1 : 1;
+
+                // Ordered pair, so home and away legs are distinct entries.
+                Assert.IsTrue(pairings.Add((long)f.Home * 1000000L + f.Away),
+                    "The same fixture is scheduled twice at the same venue.");
+            }
+
+            int expected = (SeasonScheduler.GroupSize - 1) * 2;
+
+            for (int g = 0; g < cup.GroupCount; g++)
+            {
+                LeagueStandings table = cup.Groups[g];
+                for (int i = 0; i < table.Size; i++)
+                {
+                    int club = table.Clubs[i];
+                    Assert.IsTrue(played.ContainsKey(club),
+                        world.ClubName(club) + " has no group fixtures.");
+                    Assert.AreEqual(expected, played[club],
+                        world.ClubName(club) + " does not play everyone home and away.");
+                }
+            }
+        }
+
+        [Test]
+        public void GroupMatchdaysAreSharedAndSpacedOut()
+        {
+            WorldDatabase world = BuildWorld(4003UL);
+            int competition = FindGroupCompetition(world);
+            Assert.GreaterOrEqual(competition, 0);
+
+            CupState cup = world.CupFor(competition);
+            Dictionary<int, int> dateOfRound = new Dictionary<int, int>();
+
+            for (int i = 0; i < world.Fixtures.Count; i++)
+            {
+                Fixture f = world.Fixtures[i];
+                if (f.Competition != competition || !cup.IsGroupFixture(f.Round)) continue;
+
+                if (dateOfRound.ContainsKey(f.Round))
+                {
+                    Assert.AreEqual(dateOfRound[f.Round], f.Date,
+                        "Matchday " + f.Round + " is spread over more than one date.");
+                }
+                else
+                {
+                    dateOfRound[f.Round] = f.Date;
+                }
+            }
+
+            Assert.AreEqual(cup.GroupRounds, dateOfRound.Count,
+                "The number of matchdays does not match the group phase length.");
+
+            for (int round = 2; round <= cup.GroupRounds; round++)
+            {
+                Assert.Greater(dateOfRound[round], dateOfRound[round - 1],
+                    "Matchdays are not in chronological order.");
+            }
+        }
+
+        [Test]
+        public void AGroupMatchIsAllowedToBeDrawn()
+        {
+            WorldDatabase world = BuildWorld(4004UL);
+            int competition = FindGroupCompetition(world);
+            Assert.GreaterOrEqual(competition, 0);
+
+            CupState cup = world.CupFor(competition);
+
+            Assert.IsFalse(world.NeedsDecisiveResult(competition, 1),
+                "A group match must be allowed to end level.");
+            Assert.IsTrue(world.NeedsDecisiveResult(competition, cup.GroupRounds + 1),
+                "A knockout tie must produce a winner.");
+
+            // A domestic cup has no groups at all, so every round is decisive.
+            for (int c = 0; c < world.Competitions.Count; c++)
+            {
+                if (world.Competitions.Kind[c] != (byte)CompetitionKind.DomesticCup) continue;
+                if (world.CupFor(c) == null) continue;
+                Assert.IsTrue(world.NeedsDecisiveResult(c, 1));
+                break;
+            }
+        }
+
+        [Test]
+        public void PlayingTheGroupsOutProducesAKnockoutAndAWinner()
+        {
+            WorldDatabase world = BuildWorld(4005UL);
+            int competition = FindGroupCompetition(world);
+            Assert.GreaterOrEqual(competition, 0);
+
+            CupState cup = world.CupFor(competition);
+            int groups = cup.GroupCount;
+
+            Rng rng = new Rng(4005);
+            WorldSimulation sim = new WorldSimulation(world, rng);
+
+            bool sawKnockout = false;
+            int guard = 0;
+
+            while (!cup.IsComplete && guard++ < 64)
+            {
+                int date = NextUnplayedDate(world, competition);
+                if (date < 0) break;
+
+                for (int i = 0; i < world.Fixtures.Count; i++)
+                {
+                    Fixture f = world.Fixtures[i];
+                    if (f.Competition != competition || f.Played || f.Date != date) continue;
+
+                    QuickResult result = QuickMatch.Play(world, rng, f.Home, f.Away,
+                        SimulationTier.Background, competition);
+                    sim.ApplyResult(i, result, SimulationTier.Background);
+                }
+
+                SeasonScheduler.AdvanceCupRound(world, competition, new GameDate(date), rng);
+                if (!cup.InGroupPhase) sawKnockout = true;
+            }
+
+            Assert.IsTrue(sawKnockout, "The competition never left the group phase.");
+            Assert.GreaterOrEqual(cup.Winner, 0, "The competition finished without a winner.");
+            Assert.AreEqual(cup.TotalRounds, cup.Round,
+                "The competition did not play every round it declared.");
+
+            // Everyone played their six group games, and the tables add up.
+            for (int g = 0; g < groups; g++)
+            {
+                LeagueStandings table = cup.Groups[g];
+                int goalsFor = 0;
+                int goalsAgainst = 0;
+
+                for (int i = 0; i < table.Size; i++)
+                {
+                    Assert.AreEqual((SeasonScheduler.GroupSize - 1) * 2, table.Played[i],
+                        "A group table records the wrong number of matches.");
+                    goalsFor += table.GoalsFor[i];
+                    goalsAgainst += table.GoalsAgainst[i];
+                }
+
+                Assert.AreEqual(goalsFor, goalsAgainst,
+                    "Group " + CupState.GroupLabel(g) + " scored and conceded different totals.");
+            }
+
+            // Group matches were never taken to penalties; knockout ties always found a winner.
+            for (int i = 0; i < world.Fixtures.Count; i++)
+            {
+                Fixture f = world.Fixtures[i];
+                if (f.Competition != competition || !f.Played) continue;
+
+                if (cup.IsGroupFixture(f.Round))
+                {
+                    Assert.AreEqual(-1, f.PenaltyWinner,
+                        "A group match went to a shoot-out.");
+                }
+                else if (f.HomeGoals == f.AwayGoals)
+                {
+                    Assert.GreaterOrEqual(f.PenaltyWinner, 0,
+                        "A drawn knockout tie has no shoot-out winner.");
+                }
+            }
+
+            // The winner is one of the clubs that qualified from a group.
+            Assert.GreaterOrEqual(cup.GroupOf(cup.Winner), 0,
+                "The winner was never in a group.");
+        }
+
+        [Test]
+        public void KnockoutDrawKeepsGroupWinnersApartFromTheirOwnRunnersUp()
+        {
+            WorldDatabase world = BuildWorld(4006UL);
+            int competition = FindGroupCompetition(world);
+            Assert.GreaterOrEqual(competition, 0);
+
+            CupState cup = world.CupFor(competition);
+            Rng rng = new Rng(4006);
+            WorldSimulation sim = new WorldSimulation(world, rng);
+
+            int guard = 0;
+            while (cup.InGroupPhase && guard++ < 32)
+            {
+                int date = NextUnplayedDate(world, competition);
+                if (date < 0) break;
+
+                for (int i = 0; i < world.Fixtures.Count; i++)
+                {
+                    Fixture f = world.Fixtures[i];
+                    if (f.Competition != competition || f.Played || f.Date != date) continue;
+
+                    QuickResult result = QuickMatch.Play(world, rng, f.Home, f.Away,
+                        SimulationTier.Background, competition);
+                    sim.ApplyResult(i, result, SimulationTier.Background);
+                }
+
+                SeasonScheduler.AdvanceCupRound(world, competition, new GameDate(date), rng);
+            }
+
+            Assert.IsFalse(cup.InGroupPhase, "The group phase never finished.");
+            Assert.AreEqual(cup.GroupCount * cup.QualifyPerGroup, cup.Remaining.Count,
+                "The knockout field is not two clubs from every group.");
+
+            int firstKnockoutRound = cup.GroupRounds + 1;
+            int ties = 0;
+
+            for (int i = 0; i < world.Fixtures.Count; i++)
+            {
+                Fixture f = world.Fixtures[i];
+                if (f.Competition != competition || f.Round != firstKnockoutRound) continue;
+
+                ties++;
+                Assert.AreNotEqual(cup.GroupOf(f.Home), cup.GroupOf(f.Away),
+                    world.ClubName(f.Home) + " drew a club from its own group.");
+            }
+
+            Assert.AreEqual(cup.Remaining.Count / 2, ties,
+                "The first knockout round does not pair up the whole field.");
+        }
+
+        /// <summary>Earliest date with an unplayed fixture in a competition, or -1 when there are none.</summary>
+        private static int NextUnplayedDate(WorldDatabase world, int competition)
+        {
+            int date = -1;
+            for (int i = 0; i < world.Fixtures.Count; i++)
+            {
+                Fixture f = world.Fixtures[i];
+                if (f.Competition != competition || f.Played) continue;
+                if (date < 0 || f.Date < date) date = f.Date;
+            }
+            return date;
+        }
+    }
+
 }

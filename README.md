@@ -148,6 +148,22 @@ a good pro. Selling a popular player costs his friends morale.
 Storage follows the career-history pattern: one flat array with a per-player linked list, because
 40,000 players with a handful of bonds each would otherwise be 40,000 small collections.
 
+### Continental football has a group phase
+
+The big confederations' primary competition is a real group stage: a seeded draw into groups of
+four, six matchdays home and away from September to December, then a knockout for the top two from
+each group. Smaller confederations, and every secondary competition, stay as straight knockouts —
+there simply are not enough clubs for eight groups in Oceania.
+
+The draw is the one people notice. Entrants are ordered champions-first and strong-leagues-first
+inside that, cut into pots, and each group takes one club per pot; two clubs from the same country
+are kept apart wherever a swap inside the pot allows it. When the groups finish, winners are drawn
+against runners-up from a *different* group, so topping your group is worth something.
+
+A group match is allowed to end level, which sounds obvious and is exactly the kind of thing that
+breaks: a group fixture belongs to a knockout competition, so the shoot-out is gated on the fixture's
+round rather than on the competition's kind.
+
 ### The world keeps moving
 
 Simulating 130 leagues at full detail every week would be impossible on a phone, so detail is
@@ -220,7 +236,6 @@ Named plainly, because a list of what is missing is more useful than a list of w
 
 - **Press conferences and media interaction.** The news system generates stories from real events;
   the manager cannot yet respond to them.
-- **Continental group stages.** Continental competitions are straight knockouts for now.
 - **International football.** Nations exist; national teams do not.
 - **Player animation beyond procedural.** Limbs are driven by a phase counter; there is no
   ball-strike foot placement or contextual animation blending.

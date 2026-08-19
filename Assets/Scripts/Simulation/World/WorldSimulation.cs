@@ -30,6 +30,14 @@ namespace Dugout.Simulation
         private readonly List<int> _todaysFixtures = new List<int>(512);
         private readonly List<int> _scratch = new List<int>(64);
 
+        /// <summary>
+        /// Cups with a result recorded since the brackets were last advanced. Advancing a cup means
+        /// scanning the fixture list for its current round, so doing it for all ninety cups every day
+        /// would cost millions of iterations a season for nothing — a bracket can only move on a day
+        /// one of its matches was played.
+        /// </summary>
+        private readonly List<int> _cupsAwaitingProgress = new List<int>(8);
+
         public WorldSimulation(WorldDatabase db, Rng rng)
         {
             _db = db;
@@ -162,8 +170,9 @@ namespace Dugout.Simulation
             f.HomeGoals = (byte)MathX.Clamp(result.HomeGoals, 0, 255);
             f.AwayGoals = (byte)MathX.Clamp(result.AwayGoals, 0, 255);
 
-            bool knockout = _db.Competitions.IsKnockout(f.Competition);
-            if (knockout && f.HomeGoals == f.AwayGoals)
+            // A continental group match is played under a knockout competition but is allowed to end
+            // level, so the shoot-out is gated on the fixture rather than on the competition.
+            if (_db.NeedsDecisiveResult(f.Competition, f.Round) && f.HomeGoals == f.AwayGoals)
             {
                 f.PenaltyWinner = result.PenaltyWinner >= 0
                     ? result.PenaltyWinner
@@ -173,12 +182,24 @@ namespace Dugout.Simulation
             _db.Fixtures[fixtureIndex] = f;
 
             LeagueStandings table = _db.StandingsFor(f.Competition);
+            if (table == null)
+            {
+                CupState cup = _db.CupFor(f.Competition);
+                if (cup != null && cup.IsGroupFixture(f.Round)) table = cup.GroupTableFor(f.Home);
+            }
+
             if (table != null)
             {
                 table.ApplyResult(f.Home, f.Away, f.HomeGoals, f.AwayGoals);
             }
 
             UpdateManagerRecord(f);
+
+            if (_db.Competitions.IsKnockout(f.Competition)
+                && !_cupsAwaitingProgress.Contains(f.Competition))
+            {
+                _cupsAwaitingProgress.Add(f.Competition);
+            }
 
             if (tier != SimulationTier.Background)
             {
@@ -205,12 +226,16 @@ namespace Dugout.Simulation
 
         private void ProgressCups(GameDate today)
         {
-            for (int c = 0; c < _db.Competitions.Count; c++)
+            if (_db.Cups == null) { _cupsAwaitingProgress.Clear(); return; }
+
+            for (int i = 0; i < _cupsAwaitingProgress.Count; i++)
             {
-                if (_db.Cups == null || c >= _db.Cups.Length) break;
-                if (_db.Cups[c] == null) continue;
-                SeasonScheduler.AdvanceCupRound(_db, c, today);
+                int c = _cupsAwaitingProgress[i];
+                if (c < 0 || c >= _db.Cups.Length || _db.Cups[c] == null) continue;
+                SeasonScheduler.AdvanceCupRound(_db, c, today, _rng);
             }
+
+            _cupsAwaitingProgress.Clear();
         }
 
         // ---- daily ------------------------------------------------------------

@@ -15,7 +15,7 @@ namespace Dugout.Simulation
     /// </summary>
     public static class WorldSerializer
     {
-        public const int FormatVersion = 2;
+        public const int FormatVersion = 3;
         private const uint Magic = 0x44475431; // "DGT1"
 
         public static byte[] Save(WorldDatabase db, CareerState career)
@@ -45,6 +45,8 @@ namespace Dugout.Simulation
 
             w.Bool(relationships != null);
             if (relationships != null) relationships.Write(w);
+
+            WriteCups(w, db);
 
             return w.ToArray();
         }
@@ -89,6 +91,10 @@ namespace Dugout.Simulation
             {
                 relationships = RelationshipSystem.Read(r, db.Players.Count + 4096);
             }
+
+            // Version 2 and earlier did not record cup progress, so those saves resume with the
+            // brackets empty rather than with a half-finished competition.
+            if (version >= 3 && !r.AtEnd) ReadCups(r, db);
 
             RebuildSquads(db);
             return db;
@@ -613,6 +619,137 @@ namespace Dugout.Simulation
 
                 db.Standings[i] = table;
             }
+        }
+
+        // ---- cups -----------------------------------------------------------------
+
+        /// <summary>
+        /// Cup progress: the surviving field, the round reached, and any group tables. Without this a
+        /// career reloaded in November would resume with every cup back at the first round, which was
+        /// survivable while cups were one-week brackets and is not once a group phase spans four
+        /// months.
+        /// </summary>
+        private static void WriteCups(SaveWriter w, WorldDatabase db)
+        {
+            int count = db.Cups == null ? 0 : db.Cups.Length;
+            w.Int(count);
+
+            for (int i = 0; i < count; i++)
+            {
+                CupState cup = db.Cups[i];
+                w.Bool(cup != null);
+                if (cup == null) continue;
+
+                w.Int(cup.Round);
+                w.Int(cup.TotalRounds);
+                w.Int(cup.Winner);
+                w.Int(cup.GroupRounds);
+                w.Int(cup.QualifyPerGroup);
+
+                w.Int(cup.Remaining.Count);
+                for (int j = 0; j < cup.Remaining.Count; j++) w.Int(cup.Remaining[j]);
+
+                w.Int(cup.GroupCount);
+                for (int g = 0; g < cup.GroupCount; g++) WriteGroupTable(w, cup.Groups[g]);
+            }
+        }
+
+        private static void ReadCups(SaveReader r, WorldDatabase db)
+        {
+            int count = r.Int();
+            if (db.Cups == null || db.Cups.Length < count)
+            {
+                db.Cups = new CupState[MathX.Max(count, db.Competitions.Count)];
+            }
+
+            for (int i = 0; i < count; i++)
+            {
+                if (!r.Bool()) continue;
+
+                int round = r.Int();
+                int totalRounds = r.Int();
+                int winner = r.Int();
+                int groupRounds = r.Int();
+                int qualifyPerGroup = r.Int();
+
+                int remainingCount = r.Int();
+                List<int> remaining = new List<int>(remainingCount);
+                for (int j = 0; j < remainingCount; j++) remaining.Add(r.Int());
+
+                int groupCount = r.Int();
+                LeagueStandings[] groups = groupCount > 0 ? new LeagueStandings[groupCount] : null;
+                for (int g = 0; g < groupCount; g++) groups[g] = ReadGroupTable(r, i);
+
+                CupState cup = new CupState(i, remaining);
+                cup.Round = round;
+                cup.TotalRounds = totalRounds;
+                cup.Winner = winner;
+                cup.Groups = groups;
+                cup.GroupRounds = groupRounds;
+                cup.QualifyPerGroup = qualifyPerGroup;
+                cup.RebuildGroupIndex();
+
+                if (i < db.Cups.Length) db.Cups[i] = cup;
+            }
+        }
+
+        private static void WriteGroupTable(SaveWriter w, LeagueStandings table)
+        {
+            int size = table == null ? 0 : table.Size;
+            w.Int(size);
+
+            for (int s = 0; s < size; s++)
+            {
+                w.Int(table.Clubs[s]);
+                w.Short(table.Played[s]);
+                w.Short(table.Won[s]);
+                w.Short(table.Drawn[s]);
+                w.Short(table.Lost[s]);
+                w.Short(table.GoalsFor[s]);
+                w.Short(table.GoalsAgainst[s]);
+                w.Short(table.Points[s]);
+            }
+        }
+
+        private static LeagueStandings ReadGroupTable(SaveReader r, int competition)
+        {
+            int size = r.Int();
+            if (size == 0) return null;
+
+            List<int> clubs = new List<int>(size);
+            short[] played = new short[size];
+            short[] won = new short[size];
+            short[] drawn = new short[size];
+            short[] lost = new short[size];
+            short[] goalsFor = new short[size];
+            short[] goalsAgainst = new short[size];
+            short[] points = new short[size];
+
+            for (int s = 0; s < size; s++)
+            {
+                clubs.Add(r.Int());
+                played[s] = r.Short();
+                won[s] = r.Short();
+                drawn[s] = r.Short();
+                lost[s] = r.Short();
+                goalsFor[s] = r.Short();
+                goalsAgainst[s] = r.Short();
+                points[s] = r.Short();
+            }
+
+            LeagueStandings table = new LeagueStandings(competition, clubs);
+            for (int s = 0; s < size; s++)
+            {
+                table.Played[s] = played[s];
+                table.Won[s] = won[s];
+                table.Drawn[s] = drawn[s];
+                table.Lost[s] = lost[s];
+                table.GoalsFor[s] = goalsFor[s];
+                table.GoalsAgainst[s] = goalsAgainst[s];
+                table.Points[s] = points[s];
+            }
+            table.Sort();
+            return table;
         }
 
         // ---- history and career --------------------------------------------------

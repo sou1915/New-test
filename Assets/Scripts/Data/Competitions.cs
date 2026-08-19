@@ -326,8 +326,16 @@ namespace Dugout.Data
     }
 
     /// <summary>
-    /// A knockout bracket. Held separately from the league standings because cups only need the
-    /// surviving set and the current round.
+    /// A cup competition in progress: an optional group phase followed by a knockout bracket.
+    ///
+    /// Held separately from the league standings because a knockout only needs the surviving set and
+    /// the current round. Group tables reuse <see cref="LeagueStandings"/> — a group *is* a tiny
+    /// league, and reusing it means the sorting rules, the tie-breaks and the UI table renderer are
+    /// shared rather than written twice.
+    ///
+    /// <see cref="Round"/> counts rounds completed across the whole competition, group matchdays
+    /// included, so a fixture's round number is unique for its competition and the knockout can be
+    /// advanced by the same "is round N finished?" scan whether or not groups were played.
     /// </summary>
     public sealed class CupState
     {
@@ -337,33 +345,183 @@ namespace Dugout.Data
         public int TotalRounds;
         public int Winner;
 
+        /// <summary>Group tables, or null for a straight knockout.</summary>
+        public LeagueStandings[] Groups;
+
+        /// <summary>Matchdays in the group phase; rounds 1..GroupRounds are group fixtures.</summary>
+        public int GroupRounds;
+
+        /// <summary>How many clubs from each group reach the knockout.</summary>
+        public int QualifyPerGroup;
+
+        private Dictionary<int, int> _groupOf;
+
         public CupState(int competition, List<int> entrants)
         {
             Competition = competition;
             Remaining = new List<int>(entrants);
             Round = 0;
             Winner = -1;
+            Groups = null;
+            GroupRounds = 0;
+            QualifyPerGroup = 0;
+            TotalRounds = RoundsToResolve(Remaining.Count);
+        }
 
+        /// <summary>
+        /// A group-stage competition. <paramref name="entrants"/> is consumed in blocks of
+        /// <paramref name="groupSize"/>: the caller has already done the seeded draw, so the first
+        /// <paramref name="groupSize"/> clubs are group A and so on.
+        /// </summary>
+        public CupState(int competition, List<int> entrants, int groupSize, int qualifyPerGroup)
+        {
+            Competition = competition;
+            Winner = -1;
+            Round = 0;
+
+            int groupCount = groupSize > 0 ? entrants.Count / groupSize : 0;
+            if (groupCount < 2 || groupSize < 3)
+            {
+                // Not enough for a sensible group phase — fall back to a straight knockout rather
+                // than producing a two-team group nobody would recognise.
+                Remaining = new List<int>(entrants);
+                Groups = null;
+                GroupRounds = 0;
+                QualifyPerGroup = 0;
+                TotalRounds = RoundsToResolve(Remaining.Count);
+                return;
+            }
+
+            QualifyPerGroup = MathX.Clamp(qualifyPerGroup, 1, groupSize - 1);
+            Groups = new LeagueStandings[groupCount];
+            _groupOf = new Dictionary<int, int>(groupCount * groupSize);
+
+            List<int> members = new List<int>(groupSize);
+            for (int g = 0; g < groupCount; g++)
+            {
+                members.Clear();
+                for (int i = 0; i < groupSize; i++)
+                {
+                    int club = entrants[g * groupSize + i];
+                    members.Add(club);
+                    _groupOf[club] = g;
+                }
+                Groups[g] = new LeagueStandings(competition, members);
+            }
+
+            // Home and away. An odd group size needs a bye each matchday, which costs one extra
+            // round per leg — the same arithmetic the fixture generator uses.
+            int roundsPerLeg = (groupSize % 2 == 0) ? groupSize - 1 : groupSize;
+            GroupRounds = roundsPerLeg * 2;
+
+            // Everyone is still involved until the groups finish; Remaining doubles as "who is left".
+            Remaining = new List<int>(entrants);
+            TotalRounds = GroupRounds + RoundsToResolve(groupCount * QualifyPerGroup);
+        }
+
+        private static int RoundsToResolve(int fieldSize)
+        {
             int n = 1;
-            TotalRounds = 0;
-            while (n < Remaining.Count)
+            int rounds = 0;
+            while (n < fieldSize)
             {
                 n *= 2;
-                TotalRounds++;
+                rounds++;
+            }
+            return rounds;
+        }
+
+        public bool HasGroups { get { return Groups != null && Groups.Length > 0; } }
+
+        /// <summary>True while group fixtures are still being played.</summary>
+        public bool InGroupPhase { get { return HasGroups && Round < GroupRounds; } }
+
+        /// <summary>
+        /// Whether a fixture's round number belongs to the group phase. Asked of a *fixture* rather
+        /// than of the competition's current phase, so a result recorded on the same day the phase
+        /// changes is still routed to the table it belongs to.
+        /// </summary>
+        public bool IsGroupFixture(int round)
+        {
+            return HasGroups && round >= 1 && round <= GroupRounds;
+        }
+
+        public bool IsComplete
+        {
+            get { return Winner >= 0 || (!InGroupPhase && Remaining.Count <= 1); }
+        }
+
+        public int GroupCount { get { return Groups == null ? 0 : Groups.Length; } }
+
+        public int GroupOf(int club)
+        {
+            if (_groupOf == null) return -1;
+            int group;
+            return _groupOf.TryGetValue(club, out group) ? group : -1;
+        }
+
+        public LeagueStandings GroupTableFor(int club)
+        {
+            int group = GroupOf(club);
+            return group < 0 ? null : Groups[group];
+        }
+
+        /// <summary>
+        /// Rebuilds the club-to-group lookup from <see cref="Groups"/>. A load restores the group
+        /// tables directly rather than replaying the draw, so the index has to be derived afterwards.
+        /// </summary>
+        public void RebuildGroupIndex()
+        {
+            if (Groups == null)
+            {
+                _groupOf = null;
+                return;
+            }
+
+            _groupOf = new Dictionary<int, int>(Groups.Length * 4);
+            for (int g = 0; g < Groups.Length; g++)
+            {
+                LeagueStandings table = Groups[g];
+                if (table == null) continue;
+                for (int i = 0; i < table.Size; i++) _groupOf[table.Clubs[i]] = g;
             }
         }
 
-        public bool IsComplete { get { return Winner >= 0 || Remaining.Count <= 1; } }
+        /// <summary>"A", "B", "C"… beyond Z it keeps counting numerically rather than wrapping.</summary>
+        public static string GroupLabel(int group)
+        {
+            if (group < 0) return "—";
+            if (group < 26) return ((char)('A' + group)).ToString();
+            return (group + 1).ToString();
+        }
+
+        /// <summary>
+        /// Ends the group phase and installs the knockout field. The caller supplies the draw
+        /// already ordered as consecutive pairs, because avoiding same-group ties is a scheduling
+        /// decision rather than something this container should invent.
+        /// </summary>
+        public void BeginKnockout(List<int> qualifiers)
+        {
+            Remaining = new List<int>(qualifiers);
+            Round = GroupRounds;
+            TotalRounds = GroupRounds + RoundsToResolve(Remaining.Count);
+            if (Remaining.Count <= 1)
+            {
+                Winner = Remaining.Count == 1 ? Remaining[0] : -1;
+            }
+        }
 
         public string RoundName()
         {
+            if (InGroupPhase) return "Group Stage — Matchday " + (Round + 1);
+
             int left = Remaining.Count;
             if (left <= 2) return "Final";
             if (left <= 4) return "Semi-Final";
             if (left <= 8) return "Quarter-Final";
             if (left <= 16) return "Round of 16";
             if (left <= 32) return "Round of 32";
-            return "Round " + (Round + 1);
+            return "Round " + (Round - GroupRounds + 1);
         }
     }
 }
